@@ -1,6 +1,6 @@
 // Mentalie : permet d'installer l'app sur l'écran d'accueil.
 // Toujours la version la plus récente quand il y a du réseau.
-const CACHE = "mentalie-v1";
+const CACHE = "mentalie-v2";
 const FILES = ["./", "./index.html", "./config.js", "./manifest.webmanifest", "./icon-192.png", "./icon-512.png"];
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES)).then(() => self.skipWaiting()));
