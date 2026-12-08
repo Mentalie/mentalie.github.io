@@ -60,6 +60,18 @@ h1{font:700 clamp(46px,8vw,60px)/1 "Dancing Script",cursive;color:var(--coral);l
 .tpls .mine{position:relative;border-style:dashed;padding-right:32px}
 .tpls .new{align-items:center;justify-content:center;border-style:dashed;color:var(--coral)}
 .tpls .del{position:absolute;top:4px;right:6px;border:0;background:transparent;color:var(--soft);font-size:18px;padding:4px 6px}
+.journal{display:grid;gap:8px;margin-top:6px}
+.journal h3{font-size:20px;margin-bottom:4px}
+.jday{background:#fdf3f5;border:1.5px solid var(--line);border-radius:20px;padding:4px 14px}
+.jday summary{display:flex;justify-content:space-between;gap:10px;padding:10px 0;font-weight:700;cursor:pointer;list-style:none}
+.jday summary::-webkit-details-marker{display:none}
+.jday summary b{color:var(--coral);font-weight:700}
+.jday[open] summary{border-bottom:1px solid var(--line);margin-bottom:6px}
+.jit{display:flex;gap:10px;align-items:baseline;padding:5px 0}
+.jit i{flex:none;width:9px;height:9px;border-radius:50%;background:var(--c);transform:translateY(-1px)}
+.jit>span{color:#6f4f5c;text-decoration:line-through;text-decoration-color:rgb(207 79 122/.6);text-decoration-thickness:1.5px}
+.jit small{color:var(--soft);text-decoration:none;display:inline-block}
+.jnote{font-size:13px;color:var(--soft);margin:4px 0 0}
 .tplform{grid-column:1/-1;display:flex;flex-direction:column;gap:8px;background:#fff;border:1.5px solid #ecc0cd;border-radius:22px;padding:14px}
 .tplform input,.tplform textarea{font:inherit;font-size:16px;border:1.5px solid var(--line);border-radius:16px;padding:10px 12px;color:var(--ink);background:#fff}
 .tplform textarea{min-height:130px;resize:vertical}
@@ -525,8 +537,25 @@ function weekView(){
  c2.append(el("p",null,open.length?open.length+(open.length>1?" éléments en attente":" élément en attente")+(soon.length?", dont "+soon.length+" avec une date dans les 7 jours :":"."):"Rien en attente. Profite."));
  for(const d of soon.slice(0,4)){const r=el("div","bar");r.style.setProperty("--c",(CAT[d.cat]||CAT.autre).c);r.append(el("span",null,d.text),el("b",null,dueLabel(d.due)));c2.append(r)}
  cols.append(c1,c2);w.append(cols);
+ w.append(journal());
  if(CFG.feedbackUrl&&/^https:\/\//.test(CFG.feedbackUrl)){const a=el("a","mini main","Donner mon avis sur Mentalie");a.href=CFG.feedbackUrl;a.target="_blank";a.rel="noopener";a.style.justifySelf="start";w.append(a)}
  return w}
+function journal(){
+ const box=el("div","journal");box.append(el("h3",null,"📖 Tout ce que tu as géré"));
+ const since=Date.now()-30*864e5;
+ const done=[...items.values()].filter(d=>d.done&&d.done_at&&Date.parse(d.done_at)>=since).sort((a,b)=>Date.parse(b.done_at)-Date.parse(a.done_at));
+ if(!done.length){box.append(el("p",null,"Ce que tu coches apparaîtra ici, jour après jour, même après avoir vidé la liste « Fait »."));return box}
+ const days=new Map();for(const d of done){const k=ymd(new Date(d.done_at));if(!days.has(k))days.set(k,[]);days.get(k).push(d)}
+ const t=ymd(new Date()),y=ymd(addDays(-1));let first=true;
+ for(const [k,list] of days){
+  const det=el("details","jday");if(first){det.open=true;first=false}
+  const lab=k===t?"Aujourd'hui":k===y?"Hier":parseYmd(k).toLocaleDateString("fr-FR",{weekday:"long",day:"numeric",month:"long"});
+  const sm=el("summary");sm.append(el("span",null,lab.charAt(0).toUpperCase()+lab.slice(1)),el("b",null,list.length+(list.length>1?" choses":" chose")));det.append(sm);
+  for(const d of list){const r=el("div","jit");r.style.setProperty("--c",(CAT[d.cat]||CAT.autre).c);r.append(el("i"));const tx=el("span",null,d.text);
+   const par=d.parent_id&&items.get(d.parent_id);if(par)tx.append(el("small",null," · "+par.text));r.append(tx);det.append(r)}
+  box.append(det)}
+ box.append(el("p","jnote","Les 30 derniers jours sont gardés ici."));
+ return box}
 function localCheer(n,alone){
  if(!n)return"Cette semaine a été calme, et c'est bien aussi. Tout ce que tu déposes ici, tu n'as plus à le porter dans ta tête.";
  if(n===1)return"Chaque case cochée, c'est de la place libérée dans ta tête. Bravo pour cette première chose gérée 💗";
