@@ -57,6 +57,13 @@ h1{font:700 clamp(46px,8vw,60px)/1 "Dancing Script",cursive;color:var(--coral);l
 .exl{margin:14px 0 0;font-size:14px;font-weight:700;color:var(--soft)}
 .tpls{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin-top:10px}
 .tpls button{display:flex;flex-direction:column;align-items:flex-start;gap:2px;text-align:left;border:1.5px solid #ecc0cd;border-radius:22px;background:#fff;color:var(--ink);padding:12px 14px;font-weight:700;font-size:15px}
+.tpls .mine{position:relative;border-style:dashed;padding-right:32px}
+.tpls .new{align-items:center;justify-content:center;border-style:dashed;color:var(--coral)}
+.tpls .del{position:absolute;top:4px;right:6px;border:0;background:transparent;color:var(--soft);font-size:18px;padding:4px 6px}
+.tplform{grid-column:1/-1;display:flex;flex-direction:column;gap:8px;background:#fff;border:1.5px solid #ecc0cd;border-radius:22px;padding:14px}
+.tplform input,.tplform textarea{font:inherit;font-size:16px;border:1.5px solid var(--line);border-radius:16px;padding:10px 12px;color:var(--ink);background:#fff}
+.tplform textarea{min-height:130px;resize:vertical}
+.tplform .acts{display:flex;gap:8px}.tplform .acts button{flex:1;display:flex;align-items:center;justify-content:center;text-align:center;min-height:46px;font-size:15px}
 .tpls button small{font-weight:600;color:var(--soft);font-size:13px}
 .hint{font-size:15px;margin:12px 0 0;min-height:1.5em;color:var(--ink)}
 .ex{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
@@ -256,6 +263,7 @@ async function loadAll(){
   sb.from("members").select("*").eq("household_id",hh.id).order("joined_at",{ascending:true})]);
  if(a.error||b.error){setSync(false,"Synchro interrompue");return}
  items=new Map(a.data.map(r=>[r.id,r]));members=b.data;
+ sb.from("templates").select("*").eq("household_id",hh.id).order("created_at",{ascending:true}).then(r=>{if(!r.error&&r.data){myTpls=r.data;if(!tplEditing)renderTpls()}});
  const old=a.data.filter(r=>r.archived&&r.done_at&&Date.parse(r.done_at)<Date.now()-35*864e5).map(r=>r.id);
  if(old.length){for(const id of old)items.delete(id);sb.from("items").delete().in("id",old).then(()=>{})}setSync(true,solo()?"Enregistré":"Synchronisé avec le foyer");render()}
 function scheduleReload(ms=300){clearTimeout(reloadT);reloadT=setTimeout(loadAll,ms)}
@@ -325,7 +333,34 @@ const TPL=[
  {n:"🎄 Préparer Noël",c:"maison",s:["Faire la liste des cadeaux","Fixer un budget","Commander les cadeaux en ligne à temps","Acheter le papier cadeau","Emballer les cadeaux","Décider qui reçoit et qui vient","Choisir le menu","Commander la bûche ou le dessert","Faire les courses du repas","Décorer le sapin et la maison","Envoyer les cartes ou messages de vœux"]},
  {n:"🎂 Anniversaire d'enfant",c:"enfants",s:["Choisir la date et le thème","Faire la liste des invités","Envoyer les invitations","Réserver le lieu ou préparer la maison","Commander ou faire le gâteau","Acheter bougies, déco et ballons","Prévoir les jeux et animations","Préparer les sachets surprises","Acheter les boissons et le goûter","Acheter le cadeau"]}];
 const tplBtn=$("tplBtn"),tplBox=$("tpls");
-for(const t of TPL){const b=el("button");b.type="button";b.append(document.createTextNode(t.n),el("small",null,t.s.length+" étapes"));b.onclick=()=>addTemplate(t);tplBox.append(b)}
+let myTpls=[],tplEditing=false;
+function tile(t,mine){const b=el("button",mine?"mine":null);b.type="button";b.append(document.createTextNode(t.n),el("small",null,t.s.length+" étape"+(t.s.length>1?"s":"")));b.onclick=e=>{if(e.target.closest(".del"))return;addTemplate(t)};
+ if(mine){const x=el("span","del","×");x.setAttribute("role","button");x.setAttribute("aria-label","Supprimer la liste "+t.name);x.onclick=async ev=>{ev.stopPropagation();if(!confirm("Supprimer ta liste « "+t.name+" » ?"))return;myTpls=myTpls.filter(o=>o.id!==t.id);renderTpls();await sb.from("templates").delete().eq("id",t.id)};b.append(x)}
+ return b}
+function splitSteps(raw){const lines=raw.split(/\n/).map(x=>x.trim()).filter(Boolean);const parts=lines.length>1?lines:raw.split(/[,;]/).map(x=>x.trim()).filter(Boolean);return parts.map(x=>(x.charAt(0).toUpperCase()+x.slice(1)).slice(0,300)).slice(0,40)}
+function renderTpls(){
+ tplBox.replaceChildren();
+ for(const t of TPL)tplBox.append(tile(t,false));
+ for(const m of myTpls)tplBox.append(tile({id:m.id,name:m.name,n:"⭐ "+m.name,c:m.cat,s:Array.isArray(m.steps)?m.steps:[]},true));
+ if(!tplEditing){const nb=el("button","new","➕ Créer ma liste");nb.type="button";nb.onclick=()=>{tplEditing=true;renderTpls();const i=tplBox.querySelector(".tplform input");if(i)i.focus()};tplBox.append(nb);return}
+ const f=el("form","tplform");const n=el("input");n.placeholder="Nom de ta liste (ex. Sortie piscine)";n.maxLength=80;n.required=true;
+ const ta=el("textarea");ta.placeholder="Une étape par ligne :\nMaillots et serviettes\nBonnets de bain\nGoûter\nCarte d'abonnement";
+ const acts=el("div","acts");const ok=el("button","mini main","Enregistrer ma liste");ok.type="submit";const no=el("button","mini","Annuler");no.type="button";no.onclick=()=>{tplEditing=false;renderTpls()};acts.append(no,ok);
+ f.append(el("strong",null,"✏️ Ta liste prête"),n,ta,acts);
+ f.onsubmit=async e=>{e.preventDefault();const name=n.value.trim().slice(0,80),steps=splitSteps(ta.value);
+  if(!name||!steps.length){hint.textContent="Donne un nom à ta liste et au moins une étape.";return}
+  if(await saveTemplate(name,"autre",steps)){tplEditing=false;renderTpls();hint.textContent="⭐ Ta liste « "+name+" » est enregistrée dans les Listes prêtes."}};
+ tplBox.append(f)}
+async function saveTemplate(name,cat,steps){
+ if(!hh)return false;
+ const same=myTpls.find(m=>m.name.toLowerCase()===name.toLowerCase());
+ if(same){const {error}=await sb.from("templates").update({steps,cat}).eq("id",same.id);
+  if(error){hint.textContent="Je n'ai pas pu enregistrer ta liste. Réessaie dans un instant.";return false}
+  same.steps=steps;same.cat=cat;renderTpls();return true}
+ const {data,error}=await sb.from("templates").insert([{household_id:hh.id,name,cat,steps}]).select();
+ if(error||!data){hint.textContent="Je n'ai pas pu enregistrer ta liste. Réessaie dans un instant.";return false}
+ myTpls=[...myTpls,data[0]];renderTpls();return true}
+renderTpls();
 tplBtn.addEventListener("click",()=>{tplBox.hidden=!tplBox.hidden;tplBtn.setAttribute("aria-expanded",String(!tplBox.hidden))});
 function seasonTpl(){const d=new Date(),m=d.getMonth()+1,j=d.getDate();
  if((m===11&&j>=15)||(m===12&&j<=24))return TPL[4];
@@ -445,6 +480,10 @@ function projOrRow(id,d){
  const open=ks.filter(([,k])=>!k.done).sort((a,b)=>(a[1].due||"9999")<(b[1].due||"9999")?-1:(a[1].due||"9999")>(b[1].due||"9999")?1:Date.parse(a[1].created_at)-Date.parse(b[1].created_at));
  for(const [kid,k] of open)box.append(row(kid,k,false,true));
  box.append(addStepForm(id,d));
+ const keep=el("button","mini","📌 Garder comme liste prête");keep.type="button";keep.style.margin="4px 0 4px 38px";
+ keep.onclick=async()=>{const steps=ks.sort((a,b)=>Date.parse(a[1].created_at)-Date.parse(b[1].created_at)).map(([,k])=>k.text);
+  if(await saveTemplate(d.text.slice(0,80),d.cat,steps))hint.textContent="⭐ « "+d.text+" » est maintenant dans tes Listes prêtes, avec ses "+steps.length+" étapes."};
+ box.append(keep);
  return box}
 const drafts=new Map();let focusStep=null;
 function catForm(c){const key="cat:"+c.k;
@@ -616,7 +655,7 @@ async function boot(){
  if(code)history.replaceState(null,"",location.pathname);
  await loadAll();
  refreshPush();
- sb.channel("mentalie").on("postgres_changes",{event:"*",schema:"public",table:"items"},()=>scheduleReload()).on("postgres_changes",{event:"*",schema:"public",table:"members"},()=>scheduleReload()).subscribe();
+ sb.channel("mentalie").on("postgres_changes",{event:"*",schema:"public",table:"items"},()=>scheduleReload()).on("postgres_changes",{event:"*",schema:"public",table:"members"},()=>scheduleReload()).on("postgres_changes",{event:"*",schema:"public",table:"templates"},()=>scheduleReload()).subscribe();
  document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")scheduleReload(50)})}
 boot().catch(e=>fatal("Une erreur est survenue : "+(e&&e.message||e)));
 }
