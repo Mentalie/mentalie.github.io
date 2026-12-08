@@ -48,6 +48,8 @@ h1{font:700 clamp(46px,8vw,60px)/1 "Dancing Script",cursive;color:var(--coral);l
 .mic[hidden]{display:none}
 .mic.live{background:var(--coral);color:#fff;animation:pulse 1.2s ease-in-out infinite}
 @keyframes pulse{50%{transform:scale(1.06)}}
+.photo{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:50px;margin-top:10px;border:1.5px dashed var(--coral);border-radius:999px;background:rgb(255 255 255/.75);color:var(--coral);font-weight:700;font-size:16px;padding:0 14px}
+.photo:disabled{opacity:.6;cursor:progress}
 .hint{font-size:15px;margin:12px 0 0;min-height:1.5em;color:var(--ink)}
 .ex{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
 .ex button{border:1.5px solid #ecc0cd;background:#fff;color:var(--ink);border-radius:999px;padding:7px 13px;font-size:14px;min-height:40px;text-align:left}
@@ -129,6 +131,8 @@ h1{font:700 clamp(46px,8vw,60px)/1 "Dancing Script",cursive;color:var(--coral);l
 <button class="mic" id="mic" type="button" hidden><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg><span id="micTxt">Parler</span></button>
 <button class="drop" id="drop" type="submit">Déposer, je range pour toi</button>
 </div>
+<button class="photo" id="photoBtn" type="button">📸 Photo d'un papier</button>
+<input type="file" id="photoIn" accept="image/*" hidden>
 <p class="hint" id="hint">Pas envie d'écrire ? Touche la zone blanche, puis le micro de ton clavier, et parle.</p>
 </form>
 
@@ -140,7 +144,7 @@ h1{font:700 clamp(46px,8vw,60px)/1 "Dancing Script",cursive;color:var(--coral);l
 </nav>
 <div class="legend" id="legend"></div>
 <section id="box" aria-live="polite"></section>
-<p class="note" id="note">💗 Version de test. Tes notes sont privées : seules les personnes de ton foyer les voient. Elles sont liées à ce téléphone : si tu effaces les données de ton navigateur, ta liste repart à zéro. Évite d'y noter des codes ou des numéros de carte.</p>
+<p class="note" id="note">💗 Version de test. Tes notes sont privées : seules les personnes de ton foyer les voient. Elles sont liées à ce téléphone : si tu effaces les données de ton navigateur, ta liste repart à zéro. Évite d'y noter des codes ou des numéros de carte. Mentalie ne garde pas tes photos : elles servent seulement à lire le papier.</p>
 </div>
 
 <script src="config.js"></script>
@@ -183,7 +187,7 @@ const EXAMPLES=["lait, pain, pommes et couches","Rappeler la mutuelle avant vend
 
 const $=id=>document.getElementById(id);
 const form=$("form"),inp=$("inp"),drop=$("drop"),mic=$("mic"),hint=$("hint"),box=$("box");
-let sb=null,me=null,hh=null,items=new Map(),members=[],cur="today",busy=false,listening=false,showAllToday=false,clearArm=null,cheer=null,cheerBusy=false,aiOk=true,reloadT=null;
+let sb=null,me=null,hh=null,items=new Map(),members=[],cur="today",busy=false,listening=false,showAllToday=false,clearArm=null,cheer=null,cheerBusy=false,aiOk=true,reloadT=null;const splitting=new Set();
 
 const el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
 const pad=n=>String(n).padStart(2,"0");
@@ -216,7 +220,9 @@ async function aiSort(raw){
  const d=new Date();
  const {data,error}=await sb.functions.invoke("ranger",{body:{text:raw,today:ymd(d),weekday:DAYS[d.getDay()]}});
  if(error||!data||!Array.isArray(data.items))throw error||new Error("réponse vide");
- return data.items.filter(o=>o&&o.text).map(o=>({text:String(o.text).slice(0,300),cat:CAT[o.cat]?o.cat:"autre",ray:o.cat==="courses"?(AISLE[o.ray]?o.ray:guessRay(o.text)):null,due:o.due||null,urgent:!!o.urgent}))}
+ return mapAI(data.items)}
+function mapAI(arr){return arr.filter(o=>o&&o.text).map(o=>({text:String(o.text).slice(0,300),cat:CAT[o.cat]?o.cat:"autre",ray:o.cat==="courses"?(AISLE[o.ray]?o.ray:guessRay(o.text)):null,due:o.due||null,urgent:!!o.urgent}))}
+function summary(list){const counts={};for(const it of list)counts[it.cat]=(counts[it.cat]||0)+1;return Object.entries(counts).map(([k,n])=>CAT[k].n+(list.length>1?" ("+n+")":"")).join(", ")}
 
 function setSync(on,txt){$("sync").classList.toggle("on",on);$("syncTxt").textContent=txt}
 function fatal(msg){const f=$("fatal");f.hidden=false;f.textContent=msg;setSync(false,"Hors ligne")}
@@ -229,7 +235,9 @@ async function loadAll(){
   sb.from("items").select("*").eq("household_id",hh.id).order("created_at",{ascending:true}),
   sb.from("members").select("*").eq("household_id",hh.id).order("joined_at",{ascending:true})]);
  if(a.error||b.error){setSync(false,"Synchro interrompue");return}
- items=new Map(a.data.map(r=>[r.id,r]));members=b.data;setSync(true,solo()?"Enregistré":"Synchronisé avec le foyer");render()}
+ items=new Map(a.data.map(r=>[r.id,r]));members=b.data;
+ const old=a.data.filter(r=>r.archived&&r.done_at&&Date.parse(r.done_at)<Date.now()-35*864e5).map(r=>r.id);
+ if(old.length){for(const id of old)items.delete(id);sb.from("items").delete().in("id",old).then(()=>{})}setSync(true,solo()?"Enregistré":"Synchronisé avec le foyer");render()}
 function scheduleReload(ms=300){clearTimeout(reloadT);reloadT=setTimeout(loadAll,ms)}
 async function addItems(list){
  const rows=list.map(it=>({household_id:hh.id,text:it.text,cat:it.cat,ray:it.ray||null,due:it.due||null,urgent:!!it.urgent}));
@@ -238,6 +246,8 @@ async function addItems(list){
  for(const r of data)items.set(r.id,r);render();return true}
 async function upd(id,patch){const old=items.get(id);if(!old)return;items.set(id,{...old,...patch});render();
  const {error}=await sb.from("items").update(patch).eq("id",id);if(error)oops()}
+async function archive(ids){for(const id of ids){const o=items.get(id);if(o)items.set(id,{...o,archived:true})}render();
+ const {error}=await sb.from("items").update({archived:true}).in("id",ids);if(error)oops()}
 async function del(ids){for(const id of ids)items.delete(id);render();
  const {error}=await sb.from("items").delete().in("id",ids);if(error)oops()}
 
@@ -255,11 +265,48 @@ form.addEventListener("submit",async e=>{
  const ok=await addItems(list);
  if(ok){
   inp.value="";base="";
-  const counts={};for(const it of list)counts[it.cat]=(counts[it.cat]||0)+1;
-  hint.textContent=(list.length>1?list.length+" éléments rangés : ":"Rangé dans ")+Object.entries(counts).map(([k,n])=>CAT[k].n+(list.length>1?" ("+n+")":"")).join(", ")+".";
+  hint.textContent=(list.length>1?list.length+" éléments rangés : ":"Rangé dans ")+summary(list)+".";
   if(cur==="done"||cur==="week"||cur==="share")setTab("all")}
  busy=false;drop.disabled=false;drop.textContent="Déposer, je range pour toi"});
 inp.addEventListener("keydown",e=>{if(e.key==="Enter"&&(e.metaKey||e.ctrlKey)){e.preventDefault();form.requestSubmit()}});
+
+/* photo d'un papier */
+const photoBtn=$("photoBtn"),photoIn=$("photoIn");
+photoBtn.addEventListener("click",()=>{if(!busy)photoIn.click()});
+async function toJpeg(file){
+ const url=URL.createObjectURL(file);
+ try{const img=new Image();img.src=url;await img.decode();
+  const k=Math.min(1,1600/Math.max(img.naturalWidth,img.naturalHeight));
+  const w=Math.max(1,Math.round(img.naturalWidth*k)),h=Math.max(1,Math.round(img.naturalHeight*k));
+  const c=document.createElement("canvas");c.width=w;c.height=h;const g=c.getContext("2d");g.fillStyle="#fff";g.fillRect(0,0,w,h);g.drawImage(img,0,0,w,h);
+  return c.toDataURL("image/jpeg",0.85).split(",")[1]}
+ finally{URL.revokeObjectURL(url)}}
+photoIn.addEventListener("change",async()=>{
+ const f=photoIn.files&&photoIn.files[0];photoIn.value="";
+ if(!f||busy)return;
+ if(!hh){hint.textContent="Connexion en cours, réessaie dans un instant.";return}
+ busy=true;drop.disabled=true;photoBtn.disabled=true;photoBtn.textContent="📸 Je lis ton papier…";hint.textContent="Je lis ton papier, ça prend quelques secondes…";
+ try{
+  const b64=await toJpeg(f);const d=new Date();
+  const {data,error}=await sb.functions.invoke("ranger",{body:{mode:"photo",image:b64,media_type:"image/jpeg",today:ymd(d),weekday:DAYS[d.getDay()]}});
+  if(error||!data||!Array.isArray(data.items))throw error||new Error("vide");
+  const list=mapAI(data.items);
+  if(!list.length)hint.textContent="Je n'ai rien trouvé à faire sur ce papier. Essaie avec une photo plus nette, bien à plat et éclairée.";
+  else if(await addItems(list)){hint.textContent="📸 J'ai trouvé "+(list.length>1?list.length+" choses à retenir : ":"une chose à retenir : ")+summary(list)+".";if(cur==="done"||cur==="week"||cur==="share")setTab("all")}
+ }catch(err){hint.textContent="Je n'ai pas réussi à lire ce papier. Vérifie ta connexion, ou réessaie avec une photo plus nette."}
+ busy=false;drop.disabled=false;photoBtn.disabled=false;photoBtn.textContent="📸 Photo d'un papier"});
+
+/* découpe-moi ça */
+async function splitItem(id,d){
+ if(splitting.has(id)||!sb)return;splitting.add(id);render();
+ try{
+  const dd=new Date();
+  const {data,error}=await sb.functions.invoke("ranger",{body:{mode:"split",text:d.text,cat:d.cat,due:d.due,today:ymd(dd),weekday:DAYS[dd.getDay()]}});
+  if(error||!data||!Array.isArray(data.items)||!data.items.length)throw error||new Error("vide");
+  const list=mapAI(data.items);
+  if(await addItems(list))hint.textContent="🪄 « "+d.text+" » découpé en "+list.length+" petites étapes, dans "+summary(list)+".";
+ }catch(err){hint.textContent="Je n'ai pas réussi à découper cette tâche. Réessaie dans un instant."}
+ splitting.delete(id);render()}
 
 /* dictée */
 const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
@@ -306,7 +353,9 @@ function row(id,d,showCat){
    b.append(el("span","dot"),document.createTextNode(pname(p)));b.onclick=()=>upd(id,{taker:on?null:p});more.append(b)}
   const sel=el("select","mini");sel.setAttribute("aria-label","Changer de catégorie");
   for(const k of CATS){const o=el("option",null,k.n);o.value=k.k;o.selected=k.k===d.cat;sel.append(o)}
-  sel.onchange=()=>upd(id,{cat:sel.value,ray:sel.value==="courses"?guessRay(d.text):null});more.append(sel);it.append(more)}
+  sel.onchange=()=>upd(id,{cat:sel.value,ray:sel.value==="courses"?guessRay(d.text):null});more.append(sel);
+  if(d.cat!=="courses"){const sp=el("button","mini",splitting.has(id)?"🪄 Je découpe…":"🪄 Découper");sp.type="button";sp.disabled=splitting.has(id);sp.setAttribute("aria-label","Découper en petites étapes");sp.onclick=()=>splitItem(id,d);more.append(sp)}
+  it.append(more)}
  return it}
 
 function group(title,color,nodes,count,extra){
@@ -389,7 +438,7 @@ function shareView(){
 
 function render(){
  const all=[...items.entries()];
- const open=all.filter(([,d])=>!d.done),done=all.filter(([,d])=>d.done);
+ const open=all.filter(([,d])=>!d.done),done=all.filter(([,d])=>d.done&&!d.archived);
  const tm=ymd(addDays(1));
  const today=open.filter(([,d])=>d.urgent||(d.due&&d.due<=tm)).sort(byOrder);
  $("nToday").textContent=today.length||"";$("nAll").textContent=open.length||"";$("nDone").textContent=done.length||"";
@@ -406,8 +455,9 @@ function render(){
    wrap.append(group(c.n,c.c,c.k==="courses"?coursesNodes(rs):rs.map(([id,d])=>row(id,d,false)),rs.length))}
  }else if(cur==="done"){
   if(!done.length)wrap.append(emptyCard("Rien de coché pour l'instant","Ce que tu coches arrive ici. C'est la preuve de tout ce que tu as déjà géré.",false));
-  else{const extra=el("button","mini",clearArm?"Confirmer : tout supprimer définitivement":"Vider les éléments faits");extra.type="button";extra.style.margin="8px 0";
-   extra.onclick=async()=>{if(!clearArm){clearArm=setTimeout(()=>{clearArm=null;render()},4000);render();return}clearTimeout(clearArm);clearArm=null;await del(done.map(([id])=>id))};
+  else{const extra=el("div");extra.style.margin="8px 0";
+   const b=el("button","mini","Vider la liste « Fait »");b.type="button";b.onclick=()=>archive(done.map(([id])=>id));
+   extra.append(b,el("p","aisle","💗 Ce que tu vides reste compté dans ton bilan de la semaine."));
    const g=group("Déjà fait","#1f9e89",done.sort((a,b)=>Date.parse(b[1].done_at||0)-Date.parse(a[1].done_at||0)).map(([id,d])=>row(id,d,true)),done.length,extra);g.classList.add("wide");wrap.append(g)}
  }else if(cur==="week")wrap.append(weekView());
  else wrap.append(shareView());
