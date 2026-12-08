@@ -136,7 +136,7 @@ h1{font:700 clamp(46px,8vw,60px)/1 "Dancing Script",cursive;color:var(--coral);l
 <div class="wrap">
 <header class="top">
 <div><h1>Mentalie</h1><p class="slogan">L'alliée de ta charge mentale ✨</p></div>
-<div class="topr"><div class="sync" id="sync"><i></i><span id="syncTxt">Connexion…</span></div><button class="mini" id="shareBtn" type="button">Partager</button></div>
+<div class="topr"><div class="sync" id="sync"><i></i><span id="syncTxt">Connexion…</span></div><button class="mini" id="shareBtn" type="button">Partager</button><button class="mini" id="pushBtn" type="button" hidden>🔔 Rappels</button></div>
 </header>
 
 <div id="fatal" class="fatal" hidden></div>
@@ -562,6 +562,38 @@ function installBanner(){
  const x=el("button","x","×");x.type="button";x.setAttribute("aria-label","Fermer");x.onclick=()=>{b.hidden=true;try{localStorage.setItem("mentalie-install","ok")}catch(e){}};
  b.append(t,x)}
 
+/* rappels (notifications) */
+const pushBtn=$("pushBtn");
+const isStandalone=()=>window.matchMedia("(display-mode: standalone)").matches||navigator.standalone===true;
+const isIOS=()=>/iphone|ipad|ipod/i.test(navigator.userAgent)||(navigator.platform==="MacIntel"&&navigator.maxTouchPoints>1);
+const pushOk=()=>"serviceWorker" in navigator&&"PushManager" in window&&"Notification" in window;
+function b64u(s){const p="=".repeat((4-s.length%4)%4);const b=atob((s+p).replace(/-/g,"+").replace(/_/g,"/"));return Uint8Array.from(b,c=>c.charCodeAt(0))}
+async function currentSub(){if(!pushOk())return null;const r=await navigator.serviceWorker.getRegistration();return r?r.pushManager.getSubscription():null}
+async function saveSub(sub){const j=sub.toJSON();
+ const {error}=await sb.from("push_subs").upsert({endpoint:j.endpoint,p256dh:j.keys.p256dh,auth:j.keys.auth,household_id:hh.id},{onConflict:"endpoint"});return !error}
+async function pushLabel(){const s=await currentSub().catch(()=>null);pushBtn.textContent=s&&Notification.permission==="granted"?"🔔 Rappels activés":"🔔 Rappels"}
+async function refreshPush(){pushBtn.hidden=false;try{const s=await currentSub();if(s&&Notification.permission==="granted")await saveSub(s)}catch(e){}pushLabel()}
+pushBtn.addEventListener("click",async()=>{
+ if(isIOS()&&!isStandalone()){hint.textContent="🔔 Pour recevoir les rappels sur iPhone, installe d'abord Mentalie sur ton écran d'accueil, puis ouvre-la depuis son icône.";return}
+ if(!pushOk()){hint.textContent="🔔 Ce téléphone ou ce navigateur ne permet pas les rappels. Sur iPhone, il faut iOS 16.4 ou plus récent et l'app installée sur l'écran d'accueil.";return}
+ try{
+  const old=await currentSub();
+  if(old&&Notification.permission==="granted"){
+   if(!confirm("Désactiver les rappels de Mentalie sur ce téléphone ?"))return;
+   await sb.from("push_subs").delete().eq("endpoint",old.endpoint);await old.unsubscribe();
+   hint.textContent="🔕 Rappels désactivés. Tu peux les réactiver quand tu veux.";pushLabel();return}
+  const perm=await Notification.requestPermission();
+  if(perm!=="granted"){hint.textContent="🔕 Les notifications sont refusées. Pour les autoriser : Réglages du téléphone → Notifications → Mentalie.";return}
+  hint.textContent="🔔 J'active les rappels…";
+  const res=await fetch(CFG.supabaseUrl+"/functions/v1/rappels",{headers:{apikey:CFG.supabaseAnonKey}});
+  const {publicKey}=await res.json();if(!publicKey)throw new Error("clé");
+  const reg=await navigator.serviceWorker.ready;
+  const sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:b64u(publicKey)});
+  if(!(await saveSub(sub)))throw new Error("save");
+  hint.textContent="🔔 C'est activé ! Chaque matin, je te rappelle ce qui tombe dans la journée, et le soir ce qui t'attend demain. Rien à faire ? Pas de notification.";
+ }catch(e){hint.textContent="Je n'ai pas réussi à activer les rappels. Réessaie dans un instant."}
+ pushLabel()});
+
 async function join(code){
  const {data,error}=await sb.rpc("join_household",{p_code:code});
  if(error||!data)return false;
@@ -583,6 +615,7 @@ async function boot(){
  if(code&&code.toUpperCase()!==hh.code){const ok=await join(code);hint.textContent=ok?"Bienvenue ! Tu partages maintenant la même liste.":"Ce lien d'invitation ne fonctionne pas. Demande un nouveau code."}
  if(code)history.replaceState(null,"",location.pathname);
  await loadAll();
+ refreshPush();
  sb.channel("mentalie").on("postgres_changes",{event:"*",schema:"public",table:"items"},()=>scheduleReload()).on("postgres_changes",{event:"*",schema:"public",table:"members"},()=>scheduleReload()).subscribe();
  document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")scheduleReload(50)})}
 boot().catch(e=>fatal("Une erreur est survenue : "+(e&&e.message||e)));
