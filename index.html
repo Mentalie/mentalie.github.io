@@ -50,6 +50,14 @@ h1{font:700 clamp(46px,8vw,60px)/1 "Dancing Script",cursive;color:var(--coral);l
 @keyframes pulse{50%{transform:scale(1.06)}}
 .photo{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:50px;margin-top:10px;border:1.5px dashed var(--coral);border-radius:999px;background:rgb(255 255 255/.75);color:var(--coral);font-weight:700;font-size:16px;padding:0 14px}
 .photo:disabled{opacity:.6;cursor:progress}
+.tools{display:flex;gap:8px}.tools .photo{flex:1;font-size:15px;padding:0 10px}
+.season{display:flex;align-items:center;gap:8px;margin-top:10px;background:#fff;border-radius:999px;padding:6px 6px 6px 14px;font-size:15px;font-weight:600;box-shadow:var(--shadow)}
+.season span{flex:1}.season button{border:0;border-radius:999px;min-height:36px;padding:0 12px;font-weight:700}
+.season .yes{background:var(--coral);color:#fff}.season .no{background:transparent;color:var(--soft);font-size:18px;padding:0 8px}
+.exl{margin:14px 0 0;font-size:14px;font-weight:700;color:var(--soft)}
+.tpls{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin-top:10px}
+.tpls button{display:flex;flex-direction:column;align-items:flex-start;gap:2px;text-align:left;border:1.5px solid #ecc0cd;border-radius:22px;background:#fff;color:var(--ink);padding:12px 14px;font-weight:700;font-size:15px}
+.tpls button small{font-weight:600;color:var(--soft);font-size:13px}
 .hint{font-size:15px;margin:12px 0 0;min-height:1.5em;color:var(--ink)}
 .ex{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
 .ex button{border:1.5px solid #ecc0cd;background:#fff;color:var(--ink);border-radius:999px;padding:7px 13px;font-size:14px;min-height:40px;text-align:left}
@@ -141,7 +149,9 @@ h1{font:700 clamp(46px,8vw,60px)/1 "Dancing Script",cursive;color:var(--coral);l
 <button class="mic" id="mic" type="button" hidden><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg><span id="micTxt">Parler</span></button>
 <button class="drop" id="drop" type="submit">Déposer, je range pour toi</button>
 </div>
-<button class="photo" id="photoBtn" type="button">📸 Photo d'un papier</button>
+<div class="tools"><button class="photo" id="photoBtn" type="button">📸 Photo d'un papier</button><button class="photo" id="tplBtn" type="button" aria-expanded="false">📋 Listes prêtes</button></div>
+<div class="tpls" id="tpls" hidden></div>
+<div class="season" id="season" hidden></div>
 <input type="file" id="photoIn" accept="image/*" hidden>
 <p class="hint" id="hint">Pas envie d'écrire ? Touche la zone blanche, puis le micro de ton clavier, et parle.</p>
 </form>
@@ -306,6 +316,44 @@ photoIn.addEventListener("change",async()=>{
  }catch(err){hint.textContent="Je n'ai pas réussi à lire ce papier. Vérifie ta connexion, ou réessaie avec une photo plus nette."}
  busy=false;drop.disabled=false;photoBtn.disabled=false;photoBtn.textContent="📸 Photo d'un papier"});
 
+/* listes prêtes */
+const TPL=[
+ {n:"🎒 Rentrée scolaire",c:"enfants",s:["Récupérer la liste des fournitures","Acheter les fournitures","Vérifier ou acheter le cartable et la trousse","Souscrire ou vérifier l'assurance scolaire","Inscrire à la cantine et au périscolaire","Remplir les fiches de renseignements","Prendre le certificat médical pour le sport","Acheter vêtements et chaussures","Étiqueter les vêtements et affaires","Couvrir les livres et cahiers","Faire des photos d'identité","Organiser le planning des activités","Reprendre le rythme de sommeil une semaine avant"]},
+ {n:"🧳 Valise des vacances",c:"autre",s:["Vérifier les papiers d'identité et passeports","Prendre carte vitale et cartes bancaires","Préparer la trousse à pharmacie et les médicaments","Prendre les chargeurs et batteries","Préparer les vêtements pour chaque jour","Maillots de bain et serviettes","Pyjamas","Trousse de toilette","Crème solaire et lunettes de soleil","Doudous, jeux et livres des enfants","Snacks et eau pour le trajet","Prévoir l'arrosage des plantes","Vider le frigo et sortir les poubelles","Débrancher les appareils","Prévenir un voisin et laisser un double des clés"]},
+ {n:"📦 Déménagement",c:"maison",s:["Demander des devis ou réserver un camion","Récupérer des cartons et du scotch","Envoyer le préavis au propriétaire","Fixer la date de l'état des lieux","Faire suivre le courrier","Transférer électricité et gaz","Transférer ou résilier internet","Assurer le nouveau logement","Déclarer le changement d'adresse (CAF, impôts, sécu)","Prévenir la banque et l'employeur","Inscrire les enfants dans la nouvelle école","Changer l'adresse de la carte grise","Étiqueter les cartons par pièce","Préparer un sac pour la première nuit"]},
+ {n:"👶 Arrivée d'un bébé",c:"enfants",s:["Déclarer la grossesse (CPAM et CAF)","S'inscrire à la maternité","Prévoir la préparation à la naissance","Prévenir l'employeur du congé","Chercher un mode de garde","Préparer la chambre","Acheter le siège auto","Acheter la poussette","Préparer la valise de maternité","Vêtements taille naissance","Couches, lingettes et soins","Déclarer la naissance à la mairie (dans les 5 jours)","Ajouter bébé à la mutuelle"]},
+ {n:"🎄 Préparer Noël",c:"maison",s:["Faire la liste des cadeaux","Fixer un budget","Commander les cadeaux en ligne à temps","Acheter le papier cadeau","Emballer les cadeaux","Décider qui reçoit et qui vient","Choisir le menu","Commander la bûche ou le dessert","Faire les courses du repas","Décorer le sapin et la maison","Envoyer les cartes ou messages de vœux"]},
+ {n:"🎂 Anniversaire d'enfant",c:"enfants",s:["Choisir la date et le thème","Faire la liste des invités","Envoyer les invitations","Réserver le lieu ou préparer la maison","Commander ou faire le gâteau","Acheter bougies, déco et ballons","Prévoir les jeux et animations","Préparer les sachets surprises","Acheter les boissons et le goûter","Acheter le cadeau"]}];
+const tplBtn=$("tplBtn"),tplBox=$("tpls");
+for(const t of TPL){const b=el("button");b.type="button";b.append(document.createTextNode(t.n),el("small",null,t.s.length+" étapes"));b.onclick=()=>addTemplate(t);tplBox.append(b)}
+tplBtn.addEventListener("click",()=>{tplBox.hidden=!tplBox.hidden;tplBtn.setAttribute("aria-expanded",String(!tplBox.hidden))});
+function seasonTpl(){const d=new Date(),m=d.getMonth()+1,j=d.getDate();
+ if((m===11&&j>=15)||(m===12&&j<=24))return TPL[4];
+ if((m===8&&j>=10)||(m===9&&j<=5))return TPL[0];
+ if(m===6||(m===7&&j<=20))return TPL[1];
+ return null}
+const SEASON_MSG={"🎄 Préparer Noël":"🎄 Noël approche : on prépare la liste ?","🎒 Rentrée scolaire":"🎒 La rentrée arrive : on prépare la liste ?","🧳 Valise des vacances":"🧳 Bientôt les vacances : on prépare la valise ?"};
+function seasonKey(t){return"mentalie-season-"+t.n+"-"+new Date().getFullYear()}
+function showSeason(){const box=$("season");const t=seasonTpl();
+ const title=t&&t.n.replace(/^\S+\s/,"");
+ let off=false;try{off=!!(t&&localStorage.getItem(seasonKey(t)))}catch(x){}
+ const has=t&&[...items.values()].some(d=>d.text===title&&!d.parent_id);
+ if(!t||off||has){box.hidden=true;return}
+ box.replaceChildren();box.append(el("span",null,SEASON_MSG[t.n]));
+ const y=el("button","yes","Oui");y.type="button";y.onclick=()=>{try{localStorage.setItem(seasonKey(t),"1")}catch(x){}box.hidden=true;addTemplate(t)};
+ const n=el("button","no","×");n.type="button";n.setAttribute("aria-label","Masquer la suggestion");n.onclick=()=>{try{localStorage.setItem(seasonKey(t),"1")}catch(x){}box.hidden=true};
+ box.append(y,n);box.hidden=false}
+async function addTemplate(t){
+ if(busy)return;if(!hh){hint.textContent="Connexion en cours, réessaie dans un instant.";return}
+ busy=true;tplBox.hidden=true;tplBtn.setAttribute("aria-expanded","false");
+ const title=t.n.replace(/^\S+\s/,"");
+ const {data,error}=await sb.from("items").insert([{household_id:hh.id,text:title,cat:t.c,urgent:false}]).select();
+ if(error||!data||!data[0]){busy=false;oops();return}
+ items.set(data[0].id,data[0]);
+ const ok=await addItems(t.s.map(x=>({text:x,cat:t.c,ray:null,due:null,urgent:false,parent_id:data[0].id})));
+ busy=false;
+ if(ok){hint.textContent="📋 Liste « "+title+" » ajoutée : "+t.s.length+" étapes. Supprime ce qui ne te concerne pas, ajoute ce qui manque.";setTab("all")}}
+
 /* découpe-moi ça */
 async function splitItem(id,d){
  if(splitting.has(id)||!sb)return;splitting.add(id);render();
@@ -380,7 +428,10 @@ function group(title,color,nodes,count,extra){
  return g}
 function emptyCard(title,text,withEx){
  const e=el("div","empty wide");e.append(el("strong",null,title),el("span",null,text));
- if(withEx){const ex=el("div","ex");for(const t of EXAMPLES){const b=el("button",null,t);b.type="button";b.onclick=()=>{inp.value=inp.value.trim()?inp.value.trim()+", "+t:t;inp.focus()};ex.append(b)}e.append(ex)}
+ if(withEx){const ex=el("div","ex");for(const t of EXAMPLES){const b=el("button",null,t);b.type="button";b.onclick=()=>{inp.value=inp.value.trim()?inp.value.trim()+", "+t:t;inp.focus()};ex.append(b)}e.append(ex)
+  e.append(el("p","exl","Ou pars d'une liste prête :"));const lx=el("div","ex");
+  const order=[...TPL].sort((a,b)=>(seasonTpl()===b)-(seasonTpl()===a)).slice(0,4);
+  for(const t of order){const b=el("button",null,t.n);b.type="button";b.onclick=()=>addTemplate(t);lx.append(b)}e.append(lx)}
  return e}
 function legend(){
  const L=$("legend");L.replaceChildren();
@@ -396,17 +447,19 @@ function projOrRow(id,d){
  box.append(addStepForm(id,d));
  return box}
 const drafts=new Map();let focusStep=null;
-function addStepForm(id,d){
- const f=el("form","addstep");const i=el("input");i.type="text";i.placeholder="＋ Ajouter une étape…";i.maxLength=300;i.value=drafts.get(id)||"";i.setAttribute("aria-label","Ajouter une étape à "+d.text);
- i.oninput=()=>drafts.set(id,i.value);i.onfocus=()=>{focusStep=id};i.onblur=()=>{if(focusStep===id)focusStep=null};
+function catForm(c){const key="cat:"+c.k;
+ return quickForm(key,"＋ Ajouter dans "+c.n+"…",t=>({text:t,cat:c.k,ray:c.k==="courses"?guessRay(t):null,due:guessDue(t),urgent:false}),{marginLeft:"0"})}
+function quickForm(key,ph,make,style){
+ const f=el("form","addstep");if(style)Object.assign(f.style,style);const i=el("input");i.type="text";i.placeholder=ph;i.maxLength=300;i.value=drafts.get(key)||"";i.dataset.p=key;i.setAttribute("aria-label",ph.replace(/[＋…]/g,"").trim());
+ i.oninput=()=>drafts.set(key,i.value);i.onfocus=()=>{focusStep=key};i.onblur=()=>{if(focusStep===key)focusStep=null};
  const b=el("button",null,"Ajouter");b.type="submit";
- f.onsubmit=async e=>{e.preventDefault();const t=i.value.trim();if(!t)return;
-  drafts.delete(id);focusStep=id;
-  await addItems([{text:(t.charAt(0).toUpperCase()+t.slice(1)).slice(0,300),cat:d.cat,ray:null,due:guessDue(t),urgent:false,parent_id:id}])};
+ f.onsubmit=async e=>{e.preventDefault();const t=i.value.trim();if(!t)return;drafts.delete(key);focusStep=key;
+  await addItems([make((t.charAt(0).toUpperCase()+t.slice(1)).slice(0,300))])};
  f.append(i,b);
- if(focusStep===id)requestAnimationFrame(()=>{const n=document.querySelector('.addstep input[data-p="'+id+'"]');if(n){n.focus();n.setSelectionRange(n.value.length,n.value.length)}});
- i.dataset.p=id;
+ if(focusStep===key)requestAnimationFrame(()=>{const n=document.querySelector('.addstep input[data-p="'+key+'"]');if(n){n.focus();n.setSelectionRange(n.value.length,n.value.length)}});
  return f}
+function addStepForm(id,d){
+ return quickForm(id,"＋ Ajouter une étape…",t=>({text:t,cat:d.cat,ray:null,due:guessDue(t),urgent:false,parent_id:id}))}
 function coursesNodes(rs){
  const out=[];
  for(const a of AISLES){const sub=rs.filter(([,d])=>(AISLE[d.ray]?d.ray:guessRay(d.text))===a.k);if(!sub.length)continue;
@@ -471,6 +524,7 @@ function shareView(){
  return p}
 
 function render(){
+ showSeason();
  const all=[...items.entries()];
  const open=all.filter(([,d])=>!d.done),done=all.filter(([,d])=>d.done&&!d.archived);
  const tm=ymd(addDays(1));
@@ -486,7 +540,7 @@ function render(){
  }else if(cur==="all"){
   if(!open.length)wrap.append(emptyCard("Ta tête est légère ✨","Dépose ce qui te passe par la tête, Mentalie le range ici par catégorie. Essaie :",true));
   for(const c of CATS){const rs=open.filter(([,d])=>!parentOpen(d)&&(CAT[d.cat]?d.cat:"autre")===c.k).sort(byOrder);if(!rs.length)continue;
-   wrap.append(group(c.n,c.c,c.k==="courses"?coursesNodes(rs):rs.map(([id,d])=>projOrRow(id,d)),rs.length))}
+   wrap.append(group(c.n,c.c,c.k==="courses"?coursesNodes(rs):rs.map(([id,d])=>projOrRow(id,d)),rs.length,catForm(c)))}
  }else if(cur==="done"){
   if(!done.length)wrap.append(emptyCard("Rien de coché pour l'instant","Ce que tu coches arrive ici. C'est la preuve de tout ce que tu as déjà géré.",false));
   else{const extra=el("div");extra.style.margin="8px 0";
