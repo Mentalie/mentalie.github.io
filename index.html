@@ -75,6 +75,13 @@ h1{font:700 clamp(46px,8vw,60px)/1 "Dancing Script",cursive;color:var(--coral);l
 .done .chk{background:var(--p,var(--soft));border-style:solid;border-color:var(--p,var(--soft))}
 .done .chk::after{content:"";width:11px;height:6px;border:solid #fff;border-width:0 0 2.5px 2.5px;transform:translateY(-1px) rotate(-45deg)}
 .txt{overflow-wrap:anywhere}
+.proj{border-top:1px solid var(--line);padding-bottom:6px}
+.proj>.item:first-child{border-top:0}
+.proj .ptitle{font-weight:700}
+.prog{font-size:13px;font-weight:700;color:var(--coral);margin:0 0 2px 42px}
+.item.sub{margin-left:26px;padding:8px 0 8px 12px;border-top:0;border-left:2px solid var(--rose)}
+.item.sub .chk{width:26px;height:26px;border-width:2.5px}
+.tag.par{background:var(--rose);border-color:transparent}
 .done .txt{text-decoration:line-through;color:var(--soft)}
 .meta{display:flex;flex-wrap:wrap;gap:6px;margin-top:5px}
 .tag{font-size:13px;padding:2px 9px;border-radius:999px;border:1px solid var(--line);background:#fff;color:var(--soft);white-space:nowrap}
@@ -240,7 +247,7 @@ async function loadAll(){
  if(old.length){for(const id of old)items.delete(id);sb.from("items").delete().in("id",old).then(()=>{})}setSync(true,solo()?"Enregistré":"Synchronisé avec le foyer");render()}
 function scheduleReload(ms=300){clearTimeout(reloadT);reloadT=setTimeout(loadAll,ms)}
 async function addItems(list){
- const rows=list.map(it=>({household_id:hh.id,text:it.text,cat:it.cat,ray:it.ray||null,due:it.due||null,urgent:!!it.urgent}));
+ const rows=list.map(it=>{const r={household_id:hh.id,text:it.text,cat:it.cat,ray:it.ray||null,due:it.due||null,urgent:!!it.urgent};if(it.parent_id)r.parent_id=it.parent_id;return r});
  const {data,error}=await sb.from("items").insert(rows).select();
  if(error){oops();return false}
  for(const r of data)items.set(r.id,r);render();return true}
@@ -248,7 +255,7 @@ async function upd(id,patch){const old=items.get(id);if(!old)return;items.set(id
  const {error}=await sb.from("items").update(patch).eq("id",id);if(error)oops()}
 async function archive(ids){for(const id of ids){const o=items.get(id);if(o)items.set(id,{...o,archived:true})}render();
  const {error}=await sb.from("items").update({archived:true}).in("id",ids);if(error)oops()}
-async function del(ids){for(const id of ids)items.delete(id);render();
+async function del(ids){ids=[...new Set([...ids,...ids.flatMap(id=>kidsOf(id).map(([k])=>k))])];for(const id of ids)items.delete(id);render();
  const {error}=await sb.from("items").delete().in("id",ids);if(error)oops()}
 
 /* dépôt */
@@ -303,8 +310,9 @@ async function splitItem(id,d){
   const dd=new Date();
   const {data,error}=await sb.functions.invoke("ranger",{body:{mode:"split",text:d.text,cat:d.cat,due:d.due,today:ymd(dd),weekday:DAYS[dd.getDay()]}});
   if(error||!data||!Array.isArray(data.items)||!data.items.length)throw error||new Error("vide");
-  const list=mapAI(data.items);
-  if(await addItems(list))hint.textContent="🪄 « "+d.text+" » découpé en "+list.length+" petites étapes, dans "+summary(list)+".";
+  const list=mapAI(data.items).map(o=>({...o,cat:d.cat,ray:null,parent_id:id}));
+  if(list.length<2)throw new Error("rien");
+  if(await addItems(list)){hint.textContent="🪄 « "+d.text+" » découpé en "+list.length+" petites étapes, juste en dessous.";if(cur!=="all")setTab("all")}
  }catch(err){hint.textContent="Je n'ai pas réussi à découper cette tâche. Réessaie dans un instant."}
  splitting.delete(id);render()}
 
@@ -332,15 +340,18 @@ function setTab(v){cur=v;for(const b of document.querySelectorAll("#tabs button"
 
 const byOrder=(a,b)=>(Number(b[1].urgent)-Number(a[1].urgent))||((a[1].due||"9999")<(b[1].due||"9999")?-1:(a[1].due||"9999")>(b[1].due||"9999")?1:0)||(Date.parse(b[1].created_at)-Date.parse(a[1].created_at));
 
-function row(id,d,showCat){
+const kidsOf=id=>[...items.entries()].filter(([,k])=>k.parent_id===id);
+const parentOpen=d=>{if(!d.parent_id)return false;const p=items.get(d.parent_id);return !!p&&!p.done};
+function row(id,d,showCat,isSub){
  const alone=solo();const who=alone?null:(d.taker||(d.done?d.done_by:null));
- const it=el("div","item"+(d.done?" done":"")+(who||alone?"":" unass"));
+ const it=el("div","item"+(isSub?" sub":"")+(d.done?" done":"")+(who||alone?"":" unass"));
  it.style.setProperty("--c",(CAT[d.cat]||CAT.autre).c);it.style.setProperty("--p",alone?myColor():(who?pcol(who):"var(--soft)"));
  const ck=el("button","chk");ck.type="button";ck.setAttribute("aria-label",d.done?"Remettre à faire":"Marquer comme fait");
  ck.onclick=()=>upd(id,{done:!d.done,done_at:d.done?null:new Date().toISOString(),done_by:d.done?null:me});
  const mid=el("div");mid.append(el("div","txt",d.text));
  const meta=el("div","meta");
- if(showCat)meta.append(el("span","tag cat",(CAT[d.cat]||CAT.autre).n));
+ if(showCat&&!d.parent_id)meta.append(el("span","tag cat",(CAT[d.cat]||CAT.autre).n));
+ if(!isSub&&d.parent_id&&items.get(d.parent_id))meta.append(el("span","tag par","↳ "+items.get(d.parent_id).text));
  if(d.urgent&&!d.done)meta.append(el("span","tag urg","urgent"));
  if(d.due&&!d.done)meta.append(el("span","tag due"+(d.due<ymd(new Date())?" late":""),dueLabel(d.due)));
  if(who)meta.append(el("span","tag who",pname(who)));
@@ -353,8 +364,8 @@ function row(id,d,showCat){
    b.append(el("span","dot"),document.createTextNode(pname(p)));b.onclick=()=>upd(id,{taker:on?null:p});more.append(b)}
   const sel=el("select","mini");sel.setAttribute("aria-label","Changer de catégorie");
   for(const k of CATS){const o=el("option",null,k.n);o.value=k.k;o.selected=k.k===d.cat;sel.append(o)}
-  sel.onchange=()=>upd(id,{cat:sel.value,ray:sel.value==="courses"?guessRay(d.text):null});more.append(sel);
-  if(d.cat!=="courses"){const sp=el("button","mini",splitting.has(id)?"🪄 Je découpe…":"🪄 Découper");sp.type="button";sp.disabled=splitting.has(id);sp.setAttribute("aria-label","Découper en petites étapes");sp.onclick=()=>splitItem(id,d);more.append(sp)}
+  sel.onchange=()=>upd(id,{cat:sel.value,ray:sel.value==="courses"?guessRay(d.text):null});if(!d.parent_id)more.append(sel);
+  if(d.cat!=="courses"&&!d.parent_id&&!kidsOf(id).length){const sp=el("button","mini",splitting.has(id)?"🪄 Je découpe…":"🪄 Découper");sp.type="button";sp.disabled=splitting.has(id);sp.setAttribute("aria-label","Découper en petites étapes");sp.onclick=()=>splitItem(id,d);more.append(sp)}
   it.append(more)}
  return it}
 
@@ -373,6 +384,13 @@ function legend(){
  if(cur==="week"||cur==="share"||solo())return;
  for(const m of members){const s=el("span");s.style.setProperty("--p",pcol(m.user_id));s.append(el("i","dot"),document.createTextNode(pname(m.user_id)));L.append(s)}
  const n=el("span");n.style.fontWeight="400";n.style.color="var(--soft)";n.append(el("i","dot none"),document.createTextNode("Personne encore"));L.append(n)}
+function projOrRow(id,d){
+ const ks=kidsOf(id);if(!ks.length)return row(id,d,false);
+ const box=el("div","proj");const head=row(id,d,false);head.querySelector(".txt").classList.add("ptitle");box.append(head);
+ const done=ks.filter(([,k])=>k.done).length;box.append(el("p","prog",done+" sur "+ks.length+" étapes faites"+(done===ks.length?" 💗":"")));
+ const open=ks.filter(([,k])=>!k.done).sort((a,b)=>(a[1].due||"9999")<(b[1].due||"9999")?-1:(a[1].due||"9999")>(b[1].due||"9999")?1:Date.parse(a[1].created_at)-Date.parse(b[1].created_at));
+ for(const [kid,k] of open)box.append(row(kid,k,false,true));
+ return box}
 function coursesNodes(rs){
  const out=[];
  for(const a of AISLES){const sub=rs.filter(([,d])=>(AISLE[d.ray]?d.ray:guessRay(d.text))===a.k);if(!sub.length)continue;
@@ -451,8 +469,8 @@ function render(){
    const g=group("L'essentiel du jour ✨","#cf4f7a",shown.map(([id,d])=>row(id,d,true)),today.length,extra);g.classList.add("wide");wrap.append(g)}
  }else if(cur==="all"){
   if(!open.length)wrap.append(emptyCard("Ta tête est légère ✨","Dépose ce qui te passe par la tête, Mentalie le range ici par catégorie. Essaie :",true));
-  for(const c of CATS){const rs=open.filter(([,d])=>(CAT[d.cat]?d.cat:"autre")===c.k).sort(byOrder);if(!rs.length)continue;
-   wrap.append(group(c.n,c.c,c.k==="courses"?coursesNodes(rs):rs.map(([id,d])=>row(id,d,false)),rs.length))}
+  for(const c of CATS){const rs=open.filter(([,d])=>!parentOpen(d)&&(CAT[d.cat]?d.cat:"autre")===c.k).sort(byOrder);if(!rs.length)continue;
+   wrap.append(group(c.n,c.c,c.k==="courses"?coursesNodes(rs):rs.map(([id,d])=>projOrRow(id,d)),rs.length))}
  }else if(cur==="done"){
   if(!done.length)wrap.append(emptyCard("Rien de coché pour l'instant","Ce que tu coches arrive ici. C'est la preuve de tout ce que tu as déjà géré.",false));
   else{const extra=el("div");extra.style.margin="8px 0";
