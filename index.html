@@ -81,6 +81,9 @@ h1{font:700 clamp(46px,8vw,60px)/1 "Dancing Script",cursive;color:var(--coral);l
 .prog{font-size:13px;font-weight:700;color:var(--coral);margin:0 0 2px 42px}
 .item.sub{margin-left:26px;padding:8px 0 8px 12px;border-top:0;border-left:2px solid var(--rose)}
 .item.sub .chk{width:26px;height:26px;border-width:2.5px}
+.addstep{display:flex;gap:8px;margin:8px 0 4px 38px}
+.addstep input{flex:1;min-width:0;min-height:42px;border:1.5px dashed #ecc0cd;border-radius:999px;padding:0 14px;font:inherit;font-size:16px;background:#fff;color:var(--ink)}
+.addstep button{flex:none;min-height:42px;border:0;border-radius:999px;padding:0 14px;font-weight:700;background:var(--coral);color:#fff}
 .tag.par{background:var(--rose);border-color:transparent}
 .done .txt{text-decoration:line-through;color:var(--soft)}
 .meta{display:flex;flex-wrap:wrap;gap:6px;margin-top:5px}
@@ -390,7 +393,20 @@ function projOrRow(id,d){
  const done=ks.filter(([,k])=>k.done).length;box.append(el("p","prog",done+" sur "+ks.length+" étapes faites"+(done===ks.length?" 💗":"")));
  const open=ks.filter(([,k])=>!k.done).sort((a,b)=>(a[1].due||"9999")<(b[1].due||"9999")?-1:(a[1].due||"9999")>(b[1].due||"9999")?1:Date.parse(a[1].created_at)-Date.parse(b[1].created_at));
  for(const [kid,k] of open)box.append(row(kid,k,false,true));
+ box.append(addStepForm(id,d));
  return box}
+const drafts=new Map();let focusStep=null;
+function addStepForm(id,d){
+ const f=el("form","addstep");const i=el("input");i.type="text";i.placeholder="＋ Ajouter une étape…";i.maxLength=300;i.value=drafts.get(id)||"";i.setAttribute("aria-label","Ajouter une étape à "+d.text);
+ i.oninput=()=>drafts.set(id,i.value);i.onfocus=()=>{focusStep=id};i.onblur=()=>{if(focusStep===id)focusStep=null};
+ const b=el("button",null,"Ajouter");b.type="submit";
+ f.onsubmit=async e=>{e.preventDefault();const t=i.value.trim();if(!t)return;
+  drafts.delete(id);focusStep=id;
+  await addItems([{text:(t.charAt(0).toUpperCase()+t.slice(1)).slice(0,300),cat:d.cat,ray:null,due:guessDue(t),urgent:false,parent_id:id}])};
+ f.append(i,b);
+ if(focusStep===id)requestAnimationFrame(()=>{const n=document.querySelector('.addstep input[data-p="'+id+'"]');if(n){n.focus();n.setSelectionRange(n.value.length,n.value.length)}});
+ i.dataset.p=id;
+ return f}
 function coursesNodes(rs){
  const out=[];
  for(const a of AISLES){const sub=rs.filter(([,d])=>(AISLE[d.ray]?d.ray:guessRay(d.text))===a.k);if(!sub.length)continue;
