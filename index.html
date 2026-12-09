@@ -111,6 +111,13 @@ h1{font:700 clamp(46px,8vw,60px)/1 "Dancing Script",cursive;color:var(--coral);l
 .addstep{display:flex;gap:8px;margin:8px 0 4px 38px}
 .addstep input{flex:1;min-width:0;min-height:42px;border:1.5px dashed #ecc0cd;border-radius:999px;padding:0 14px;font:inherit;font-size:16px;background:#fff;color:var(--ink)}
 .addstep button{flex:none;min-height:42px;border:0;border-radius:999px;padding:0 14px;font-weight:700;background:var(--coral);color:#fff}
+.tag.bell{background:#fff6e5;border-color:#f0dcae}
+.when{grid-column:1/-1;display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:8px 0 4px 42px;background:#fff;border:1.5px solid #ecc0cd;border-radius:20px;padding:12px 14px}
+.when label{display:flex;flex-direction:column;gap:4px;font-size:13px;font-weight:700;color:var(--soft)}
+.when input,.when select{font:inherit;font-size:16px;min-height:42px;border:1.5px solid var(--line);border-radius:14px;padding:0 10px;background:#fff;color:var(--ink)}
+.when label:nth-child(3){grid-column:1/-1}
+.when .acts{grid-column:1/-1;display:flex;gap:8px;justify-content:flex-end}
+.when .aisle{grid-column:1/-1;margin:0}
 .tag.par{background:var(--rose);border-color:transparent}
 .done .txt{text-decoration:line-through;color:var(--soft)}
 .meta{display:flex;flex-wrap:wrap;gap:6px;margin-top:5px}
@@ -235,6 +242,8 @@ const parseYmd=s=>{const[y,m,d]=s.split("-").map(Number);return new Date(y,m-1,d
 const addDays=n=>{const d=new Date();d.setHours(12,0,0,0);d.setDate(d.getDate()+n);return d};
 const norm=s=>s.toLowerCase().replace(/œ/g,"oe").normalize("NFD").replace(/[̀-ͯ]/g,"");
 const hasW=(s,w)=>new RegExp("(^|[^a-z])"+w.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")+"(s|x)?([^a-z]|$)").test(s);
+const REMIND=[[0,"Pas de rappel"],[15,"15 min avant"],[30,"30 min avant"],[60,"1 h avant"],[120,"2 h avant"],[1440,"La veille"]];
+function remindLabel(m){const f=REMIND.find(r=>r[0]===m);return f?f[1].toLowerCase().replace("la veille","la veille"):m+" min avant"}
 function dueLabel(s){const t=ymd(new Date());if(s===t)return"aujourd'hui";if(s===ymd(addDays(1)))return"demain";const o=parseYmd(s);if(s<t)return"en retard, "+o.toLocaleDateString("fr-FR",{day:"numeric",month:"short"});return o.toLocaleDateString("fr-FR",{weekday:"short",day:"numeric",month:"short"})}
 
 /* foyer et couleurs */
@@ -251,16 +260,22 @@ function guessDue(t){const s=norm(t);
  if(/\bdemain\b/.test(s))return ymd(addDays(1));
  for(let i=0;i<7;i++){if(new RegExp("\\b"+DAYS[i]+"\\b").test(s)){let diff=(i-new Date().getDay()+7)%7;if(diff===0)diff=7;return ymd(addDays(diff))}}
  return null}
+function guessTime(t){const s=norm(t);
+ if(/\bmidi\b/.test(s))return"12:00";
+ let m=s.match(/\b(?:a|vers|pour)\s+(\d{1,2})\s*(?:h|heures?|:)\s*(\d{2})?/)||s.match(/\b(\d{1,2})\s*(?:h|:)\s*(\d{2})\b/);
+ if(!m)return null;const h=+m[1],mi=m[2]?+m[2]:0;if(h>23||mi>59)return null;
+ return String(h).padStart(2,"0")+":"+String(mi).padStart(2,"0")}
+function fixWhen(o){if(o.due_time&&!o.due){const n=new Date(),hm=String(n.getHours()).padStart(2,"0")+":"+String(n.getMinutes()).padStart(2,"0");o.due=o.due_time>hm?ymd(n):ymd(addDays(1))}return o}
 function guessCat(t){const s=norm(t);let best="autre",score=0;for(const k in KW){const n=KW[k].filter(w=>hasW(s,w)).length;if(n>score){score=n;best=k}}return best}
 function guessRay(t){const s=norm(t);for(const a of AISLES)if(a.w.some(w=>hasW(s,w)))return a.k;return"divers"}
 function localSort(raw){
- return raw.split(/\n|;|,|\s+puis\s+/).map(s=>s.trim()).filter(Boolean).map(s=>{const cat=guessCat(s);return{text:(s.charAt(0).toUpperCase()+s.slice(1)).slice(0,300),cat,ray:cat==="courses"?guessRay(s):null,due:guessDue(s),urgent:/urgent|vite|important|asap/.test(norm(s))}})}
+ return raw.split(/\n|;|,|\s+puis\s+/).map(s=>s.trim()).filter(Boolean).map(s=>{const cat=guessCat(s);return{text:(s.charAt(0).toUpperCase()+s.slice(1)).slice(0,300),cat,ray:cat==="courses"?guessRay(s):null,due:guessDue(s),due_time:guessTime(s),urgent:/urgent|vite|important|asap/.test(norm(s))}}).map(fixWhen)}
 async function aiSort(raw){
  const d=new Date();
  const {data,error}=await sb.functions.invoke("ranger",{body:{text:raw,today:ymd(d),weekday:DAYS[d.getDay()]}});
  if(error||!data||!Array.isArray(data.items))throw error||new Error("réponse vide");
  return mapAI(data.items)}
-function mapAI(arr){return arr.filter(o=>o&&o.text).map(o=>({text:String(o.text).slice(0,300),cat:CAT[o.cat]?o.cat:"autre",ray:o.cat==="courses"?(AISLE[o.ray]?o.ray:guessRay(o.text)):null,due:o.due||null,urgent:!!o.urgent}))}
+function mapAI(arr){return arr.filter(o=>o&&o.text).map(o=>fixWhen({text:String(o.text).slice(0,300),cat:CAT[o.cat]?o.cat:"autre",ray:o.cat==="courses"?(AISLE[o.ray]?o.ray:guessRay(o.text)):null,due:o.due||null,due_time:/^\d{2}:\d{2}$/.test(o.time||"")?o.time:guessTime(String(o.text)),urgent:!!o.urgent}))}
 function summary(list){const counts={};for(const it of list)counts[it.cat]=(counts[it.cat]||0)+1;return Object.entries(counts).map(([k,n])=>CAT[k].n+(list.length>1?" ("+n+")":"")).join(", ")}
 
 function setSync(on,txt){$("sync").classList.toggle("on",on);$("syncTxt").textContent=txt}
@@ -280,7 +295,7 @@ async function loadAll(){
  if(old.length){for(const id of old)items.delete(id);sb.from("items").delete().in("id",old).then(()=>{})}setSync(true,solo()?"Enregistré":"Synchronisé avec le foyer");render()}
 function scheduleReload(ms=300){clearTimeout(reloadT);reloadT=setTimeout(loadAll,ms)}
 async function addItems(list){
- const rows=list.map(it=>{const r={household_id:hh.id,text:it.text,cat:it.cat,ray:it.ray||null,due:it.due||null,urgent:!!it.urgent};if(it.parent_id)r.parent_id=it.parent_id;return r});
+ const rows=list.map(it=>{const r={household_id:hh.id,text:it.text,cat:it.cat,ray:it.ray||null,due:it.due||null,urgent:!!it.urgent};if(it.parent_id)r.parent_id=it.parent_id;if(it.due_time&&r.due){r.due_time=it.due_time;r.remind_before=60}return r});
  const {data,error}=await sb.from("items").insert(rows).select();
  if(error){oops();return false}
  for(const r of data)items.set(r.id,r);render();return true}
@@ -451,7 +466,8 @@ function row(id,d,showCat,isSub){
  if(showCat&&!d.parent_id)meta.append(el("span","tag cat",(CAT[d.cat]||CAT.autre).n));
  if(!isSub&&d.parent_id&&items.get(d.parent_id))meta.append(el("span","tag par","↳ "+items.get(d.parent_id).text));
  if(d.urgent&&!d.done)meta.append(el("span","tag urg","urgent"));
- if(d.due&&!d.done)meta.append(el("span","tag due"+(d.due<ymd(new Date())?" late":""),dueLabel(d.due)));
+ if(d.due&&!d.done)meta.append(el("span","tag due"+(d.due<ymd(new Date())?" late":""),dueLabel(d.due)+(d.due_time?" · "+d.due_time:"")));
+ if(d.due&&d.due_time&&!d.done&&d.remind_before>0)meta.append(el("span","tag bell","🔔 "+remindLabel(d.remind_before)));
  if(who)meta.append(el("span","tag who",pname(who)));
  if(meta.childNodes.length)mid.append(meta);
  const x=el("button","x","×");x.type="button";x.setAttribute("aria-label","Supprimer");x.onclick=()=>del([id]);
@@ -464,8 +480,28 @@ function row(id,d,showCat,isSub){
   for(const k of CATS){const o=el("option",null,k.n);o.value=k.k;o.selected=k.k===d.cat;sel.append(o)}
   sel.onchange=()=>upd(id,{cat:sel.value,ray:sel.value==="courses"?guessRay(d.text):null});if(!d.parent_id)more.append(sel);
   if(d.cat!=="courses"&&!d.parent_id&&!kidsOf(id).length){const sp=el("button","mini",splitting.has(id)?"🪄 Je découpe…":"🪄 Découper");sp.type="button";sp.disabled=splitting.has(id);sp.setAttribute("aria-label","Découper en petites étapes");sp.onclick=()=>splitItem(id,d);more.append(sp)}
-  it.append(more)}
+  const wb=el("button","mini",d.due_time?"⏰ "+d.due_time:"⏰ Date et heure");wb.type="button";wb.setAttribute("aria-expanded",String(whenOpen.has(id)));
+  wb.onclick=()=>{whenOpen.has(id)?whenOpen.delete(id):whenOpen.add(id);render()};more.append(wb);
+  it.append(more);
+  if(whenOpen.has(id))it.append(whenPanel(id,d))}
  return it}
+const whenOpen=new Set();
+function whenPanel(id,d){
+ const p=el("div","when");
+ const di=el("input");di.type="date";di.value=d.due||"";di.setAttribute("aria-label","Date");
+ const ti=el("input");ti.type="time";ti.value=d.due_time||"";ti.setAttribute("aria-label","Heure");
+ const rs=el("select");rs.setAttribute("aria-label","Rappel");
+ for(const [m,l] of REMIND){const o=el("option",null,l);o.value=String(m);o.selected=m===(d.due_time?(d.remind_before??60):60);rs.append(o)}
+ const save=()=>{const due=di.value||null,tm=ti.value||null;
+  upd(id,{due:due||(tm?ymd(new Date()):null),due_time:tm,remind_before:tm?Number(rs.value):null,notified_at:null})};
+ di.onchange=save;ti.onchange=save;rs.onchange=save;
+ const l1=el("label",null,"Date");l1.append(di);const l2=el("label",null,"Heure");l2.append(ti);const l3=el("label",null,"Rappel");l3.append(rs);
+ const ok=el("button","mini main","OK");ok.type="button";ok.onclick=()=>{whenOpen.delete(id);render()};
+ const clr=el("button","mini","Effacer");clr.type="button";clr.onclick=()=>{upd(id,{due:null,due_time:null,remind_before:null,notified_at:null});whenOpen.delete(id)};
+ const acts=el("div","acts");acts.append(clr,ok);
+ p.append(l1,l2,l3,acts);
+ if(!pushIsOn)p.append(el("p","aisle","🔔 Active « Rappels » en haut de l'app pour recevoir la notification."));
+ return p}
 
 function group(title,color,nodes,count,extra){
  const g=el("div","grp");g.style.setProperty("--c",color);
@@ -499,7 +535,7 @@ function projOrRow(id,d){
  return box}
 const drafts=new Map();let focusStep=null;
 function catForm(c){const key="cat:"+c.k;
- return quickForm(key,"＋ Ajouter dans "+c.n+"…",t=>({text:t,cat:c.k,ray:c.k==="courses"?guessRay(t):null,due:guessDue(t),urgent:false}),{marginLeft:"0"})}
+ return quickForm(key,"＋ Ajouter dans "+c.n+"…",t=>fixWhen({text:t,cat:c.k,ray:c.k==="courses"?guessRay(t):null,due:guessDue(t),due_time:guessTime(t),urgent:false}),{marginLeft:"0"})}
 function quickForm(key,ph,make,style){
  const f=el("form","addstep");if(style)Object.assign(f.style,style);const i=el("input");i.type="text";i.placeholder=ph;i.maxLength=300;i.value=drafts.get(key)||"";i.dataset.p=key;i.setAttribute("aria-label",ph.replace(/[＋…]/g,"").trim());
  i.oninput=()=>drafts.set(key,i.value);i.onfocus=()=>{focusStep=key};i.onblur=()=>{if(focusStep===key)focusStep=null};
@@ -510,7 +546,7 @@ function quickForm(key,ph,make,style){
  if(focusStep===key)requestAnimationFrame(()=>{const n=document.querySelector('.addstep input[data-p="'+key+'"]');if(n){n.focus();n.setSelectionRange(n.value.length,n.value.length)}});
  return f}
 function addStepForm(id,d){
- return quickForm(id,"＋ Ajouter une étape…",t=>({text:t,cat:d.cat,ray:null,due:guessDue(t),urgent:false,parent_id:id}))}
+ return quickForm(id,"＋ Ajouter une étape…",t=>fixWhen({text:t,cat:d.cat,ray:null,due:guessDue(t),due_time:guessTime(t),urgent:false,parent_id:id}))}
 function coursesNodes(rs){
  const out=[];
  for(const a of AISLES){const sub=rs.filter(([,d])=>(AISLE[d.ray]?d.ray:guessRay(d.text))===a.k);if(!sub.length)continue;
@@ -639,7 +675,8 @@ function b64u(s){const p="=".repeat((4-s.length%4)%4);const b=atob((s+p).replace
 async function currentSub(){if(!pushOk())return null;const r=await navigator.serviceWorker.getRegistration();return r?r.pushManager.getSubscription():null}
 async function saveSub(sub){const j=sub.toJSON();
  const {error}=await sb.from("push_subs").upsert({endpoint:j.endpoint,p256dh:j.keys.p256dh,auth:j.keys.auth,household_id:hh.id},{onConflict:"endpoint"});return !error}
-async function pushLabel(){const s=await currentSub().catch(()=>null);pushBtn.textContent=s&&Notification.permission==="granted"?"🔔 Rappels activés":"🔔 Rappels"}
+let pushIsOn=false;
+async function pushLabel(){const s=await currentSub().catch(()=>null);pushIsOn=!!(s&&"Notification" in window&&Notification.permission==="granted");pushBtn.textContent=s&&Notification.permission==="granted"?"🔔 Rappels activés":"🔔 Rappels"}
 async function refreshPush(){pushBtn.hidden=false;try{const s=await currentSub();if(s&&Notification.permission==="granted")await saveSub(s)}catch(e){}pushLabel()}
 pushBtn.addEventListener("click",async()=>{
  if(isIOS()&&!isStandalone()){hint.textContent="🔔 Pour recevoir les rappels sur iPhone, installe d'abord Mentalie sur ton écran d'accueil, puis ouvre-la depuis son icône.";return}
