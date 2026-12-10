@@ -178,6 +178,8 @@ h1{color:#fff!important;text-shadow:0 2px 10px rgb(0 0 0/.25)}
 .note a{color:#fbd3e0!important}
 .legend{color:#ece4e8!important}#legend span{color:#fff!important}
 .wrap>h2,.wrap>h3{color:#fff}
+.mini.allday{display:block;margin:10px 0 4px;width:100%}
+.mini.tog[aria-pressed="true"]{background:#fbe4eb;border-color:#e8a3b9;color:#9c2f57}
 </style>
 </head>
 <body>
@@ -235,11 +237,12 @@ const AISLES=[
  {k:"fruits",n:"Fruits et légumes",w:["pomme","banane","tomate","salade","legume","fruit","carotte","courgette","oignon","ail","citron","orange","poire","avocat","patate","pomme de terre","fraise","raisin","kiwi","concombre","poireau"]},
  {k:"boulangerie",n:"Boulangerie",w:["pain","baguette","croissant","brioche","viennoiserie"]},
  {k:"frais",n:"Frais : crèmerie, viande, poisson",w:["lait","beurre","fromage","yaourt","creme","oeuf","jambon","viande","poulet","poisson","steak","saumon","dinde","lardons","compote"]},
- {k:"epicerie",n:"Épicerie",w:["pates","riz","farine","sucre","huile","cafe","the","chocolat","biscuit","cereales","conserve","sel","confiture","miel","sauce","croquettes","gateau"]},
+ {k:"epicerie",n:"Épicerie",w:["pates","riz","farine","sucre","huile","cafe","the","chocolat","biscuit","cereales","conserve","sel","confiture","miel","sauce","gateau"]},
  {k:"boissons",n:"Boissons",w:["eau","jus","soda","vin","biere","sirop"]},
  {k:"surgeles",n:"Surgelés",w:["surgele","glace","frites","pizza"]},
- {k:"hygiene",n:"Hygiène et bébé",w:["shampoing","savon","dentifrice","couches","lingettes","gel douche","coton","deodorant","brosse a dents","serviettes"]},
+ {k:"hygiene",n:"Hygiène et bébé",w:["shampoing","savon","dentifrice","couches","lingettes","gel douche","coton","deodorant","brosse a dents","serviettes","serviette hygienique","tampon","tampons","protege-slip","mouchoir","mouchoirs","coton-tige","rasoir","creme solaire"]},
  {k:"entretien",n:"Entretien",w:["lessive","papier toilette","essuie-tout","eponge","liquide vaisselle","sac poubelle","javel","adoucissant"]},
+ {k:"animaux",n:"Animaux",w:["croquette","croquettes","litiere","patee","friandises chat","friandises chien","os a macher"]},
  {k:"divers",n:"Divers",w:[]}];
 const AISLE=Object.fromEntries(AISLES.map(a=>[a.k,a]));
 const KW={
@@ -297,7 +300,7 @@ async function aiSort(raw){
  const {data,error}=await sb.functions.invoke("ranger",{body:{text:raw,today:ymd(d),weekday:DAYS[d.getDay()]}});
  if(error||!data||!Array.isArray(data.items))throw error||new Error("réponse vide");
  return mapAI(data.items)}
-function mapAI(arr){return arr.filter(o=>o&&o.text).map(o=>fixWhen({text:String(o.text).slice(0,300),cat:CAT[o.cat]?o.cat:"autre",ray:o.cat==="courses"?(AISLE[o.ray]?o.ray:guessRay(o.text)):null,due:o.due||null,due_time:/^\d{2}:\d{2}$/.test(o.time||"")?o.time:guessTime(String(o.text)),urgent:!!o.urgent}))}
+function mapAI(arr){return arr.filter(o=>o&&o.text).map(o=>fixWhen({text:String(o.text).slice(0,300),cat:CAT[o.cat]?o.cat:"autre",ray:o.cat==="courses"?(AISLE[o.ray]&&o.ray!=="divers"?o.ray:guessRay(o.text)):null,due:o.due||null,due_time:/^\d{2}:\d{2}$/.test(o.time||"")?o.time:guessTime(String(o.text)),urgent:!!o.urgent}))}
 function summary(list){const counts={};for(const it of list)counts[it.cat]=(counts[it.cat]||0)+1;return Object.entries(counts).map(([k,n])=>CAT[k].n+(list.length>1?" ("+n+")":"")).join(", ")}
 
 function setSync(on,txt){$("sync").classList.toggle("on",on);$("syncTxt").textContent=txt}
@@ -504,6 +507,11 @@ function row(id,d,showCat,isSub){
   for(const k of CATS){const o=el("option",null,k.n);o.value=k.k;o.selected=k.k===d.cat;sel.append(o)}
   sel.onchange=()=>upd(id,{cat:sel.value,ray:sel.value==="courses"?guessRay(d.text):null});if(!d.parent_id)more.append(sel);
   if(d.cat!=="courses"&&!d.parent_id&&!kidsOf(id).length){const sp=el("button","mini",splitting.has(id)?"🪄 Je découpe…":"🪄 Découper");sp.type="button";sp.disabled=splitting.has(id);sp.setAttribute("aria-label","Découper en petites étapes");sp.onclick=()=>splitItem(id,d);more.append(sp)}
+  const tdy=ymd(new Date()),isT=d.due===tdy;
+  const tb=el("button","mini tog",isT?"📌 Aujourd'hui ✓":"📌 Pour aujourd'hui");tb.type="button";tb.setAttribute("aria-pressed",String(isT));
+  tb.onclick=()=>upd(id,isT?{due:null,due_time:null,remind_before:null,notified_at:null}:{due:tdy});more.append(tb);
+  const ub=el("button","mini tog",d.urgent?"🔥 Urgent ✓":"🔥 Urgent");ub.type="button";ub.setAttribute("aria-pressed",String(!!d.urgent));
+  ub.onclick=()=>upd(id,{urgent:!d.urgent});more.append(ub);
   const wb=el("button","mini",d.due_time?"⏰ "+d.due_time:"⏰ Date et heure");wb.type="button";wb.setAttribute("aria-expanded",String(whenOpen.has(id)));
   wb.onclick=()=>{whenOpen.has(id)?whenOpen.delete(id):whenOpen.add(id);render()};more.append(wb);
   it.append(more);
@@ -668,7 +676,12 @@ function render(){
  }else if(cur==="all"){
   if(!open.length)wrap.append(emptyCard("Ta tête est légère ✨","Dépose ce qui te passe par la tête, Mentalie le range ici par catégorie. Essaie :",true));
   for(const c of CATS){const rs=open.filter(([,d])=>!parentOpen(d)&&(CAT[d.cat]?d.cat:"autre")===c.k).sort(byOrder);if(!rs.length)continue;
-   wrap.append(group(c.n,c.c,c.k==="courses"?coursesNodes(rs):rs.map(([id,d])=>projOrRow(id,d)),rs.length,catForm(c)))}
+   let ex=catForm(c);
+   if(c.k==="courses"&&rs.length){const tdy=ymd(new Date());const allT=rs.every(([,d])=>d.due===tdy);
+    const ab=el("button","mini tog allday",allT?"📌 Courses prévues aujourd'hui ✓":"📌 Je fais les courses aujourd'hui");ab.type="button";ab.setAttribute("aria-pressed",String(allT));
+    ab.onclick=async()=>{ab.disabled=true;for(const [id] of rs)await upd(id,allT?{due:null}:{due:tdy});hint.textContent=allT?"Les courses ne sont plus prévues pour aujourd'hui.":"🛒 Tes courses sont dans « Aujourd'hui »."};
+    const w=el("div");w.append(ab,ex);ex=w}
+   wrap.append(group(c.n,c.c,c.k==="courses"?coursesNodes(rs):rs.map(([id,d])=>projOrRow(id,d)),rs.length,ex))}
  }else if(cur==="done"){
   if(!done.length)wrap.append(emptyCard("Rien de coché pour l'instant","Ce que tu coches arrive ici. C'est la preuve de tout ce que tu as déjà géré.",false));
   else{const extra=el("div");extra.style.margin="8px 0";
