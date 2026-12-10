@@ -180,7 +180,8 @@ h1{color:#fff!important;text-shadow:0 1px 1px rgb(0 0 0/.18)}
 .wrap>h2,.wrap>h3{color:#fff}
 .mini.allday{display:block;margin:10px 0 4px;width:100%}
 .mini.tog[aria-pressed="true"]{background:#fbe4eb;border-color:#e8a3b9;color:#9c2f57}
-body::before{content:"";position:fixed;top:0;left:0;right:0;height:env(safe-area-inset-top,0px);background:#5b5d63;z-index:1000;pointer-events:none}
+body::before{content:"";position:fixed;top:0;left:0;right:0;height:calc(env(safe-area-inset-top,0px) + 34px);background:linear-gradient(#5b5d63 calc(100% - 16px),rgb(91 93 99/0));z-index:1000;pointer-events:none}
+@supports not (padding:env(safe-area-inset-top)){body::before{display:none}}
 </style>
 </head>
 <body>
