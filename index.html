@@ -507,11 +507,9 @@ function row(id,d,showCat,isSub){
   for(const k of CATS){const o=el("option",null,k.n);o.value=k.k;o.selected=k.k===d.cat;sel.append(o)}
   sel.onchange=()=>upd(id,{cat:sel.value,ray:sel.value==="courses"?guessRay(d.text):null});if(!d.parent_id)more.append(sel);
   if(d.cat!=="courses"&&!d.parent_id&&!kidsOf(id).length){const sp=el("button","mini",splitting.has(id)?"🪄 Je découpe…":"🪄 Découper");sp.type="button";sp.disabled=splitting.has(id);sp.setAttribute("aria-label","Découper en petites étapes");sp.onclick=()=>splitItem(id,d);more.append(sp)}
-  const tdy=ymd(new Date()),isT=d.due===tdy;
+  const tdy=ymd(new Date()),isT=d.due===tdy||!!d.urgent;
   const tb=el("button","mini tog",isT?"📌 Aujourd'hui ✓":"📌 Pour aujourd'hui");tb.type="button";tb.setAttribute("aria-pressed",String(isT));
-  tb.onclick=()=>upd(id,isT?{due:null,due_time:null,remind_before:null,notified_at:null}:{due:tdy});more.append(tb);
-  const ub=el("button","mini tog",d.urgent?"🔥 Urgent ✓":"🔥 Urgent");ub.type="button";ub.setAttribute("aria-pressed",String(!!d.urgent));
-  ub.onclick=()=>upd(id,{urgent:!d.urgent});more.append(ub);
+  tb.onclick=()=>upd(id,isT?{due:d.due===tdy?null:d.due,due_time:d.due===tdy?null:d.due_time,remind_before:d.due===tdy?null:d.remind_before,notified_at:null,urgent:false}:{due:tdy});more.append(tb);
   const wb=el("button","mini",d.due_time?"⏰ "+d.due_time:"⏰ Date et heure");wb.type="button";wb.setAttribute("aria-expanded",String(whenOpen.has(id)));
   wb.onclick=()=>{whenOpen.has(id)?whenOpen.delete(id):whenOpen.add(id);render()};more.append(wb);
   it.append(more);
@@ -677,9 +675,9 @@ function render(){
   if(!open.length)wrap.append(emptyCard("Ta tête est légère ✨","Dépose ce qui te passe par la tête, Mentalie le range ici par catégorie. Essaie :",true));
   for(const c of CATS){const rs=open.filter(([,d])=>!parentOpen(d)&&(CAT[d.cat]?d.cat:"autre")===c.k).sort(byOrder);if(!rs.length)continue;
    let ex=catForm(c);
-   if(c.k==="courses"&&rs.length){const tdy=ymd(new Date());const allT=rs.every(([,d])=>d.due===tdy);
+   if(c.k==="courses"&&rs.length){const tdy=ymd(new Date());const allT=rs.every(([,d])=>d.due===tdy||d.urgent);
     const ab=el("button","mini tog allday",allT?"📌 Courses prévues aujourd'hui ✓":"📌 Je fais les courses aujourd'hui");ab.type="button";ab.setAttribute("aria-pressed",String(allT));
-    ab.onclick=async()=>{ab.disabled=true;for(const [id] of rs)await upd(id,allT?{due:null}:{due:tdy});hint.textContent=allT?"Les courses ne sont plus prévues pour aujourd'hui.":"🛒 Tes courses sont dans « Aujourd'hui »."};
+    ab.onclick=async()=>{ab.disabled=true;for(const [id,d] of rs)await upd(id,allT?{due:null,urgent:false}:{due:tdy});hint.textContent=allT?"Les courses ne sont plus prévues pour aujourd'hui.":"🛒 Tes courses sont dans « Aujourd'hui »."};
     const w=el("div");w.append(ab,ex);ex=w}
    wrap.append(group(c.n,c.c,c.k==="courses"?coursesNodes(rs):rs.map(([id,d])=>projOrRow(id,d)),rs.length,ex))}
  }else if(cur==="done"){
