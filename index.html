@@ -180,6 +180,7 @@ h1{color:#fff!important;text-shadow:0 1px 1px rgb(0 0 0/.18)}
 .wrap>h2,.wrap>h3{color:#fff}
 .mini.allday{display:block;margin:10px 0 4px;width:100%}
 .mini.tog[aria-pressed="true"]{background:#fbe4eb;border-color:#e8a3b9;color:#9c2f57}
+#install.inapp{border:3px solid #cf4f7a!important;background:#fff4f8!important}.inapp-row{display:flex;flex-wrap:wrap;gap:10px;margin-top:12px}.inapp-row .mini{text-decoration:none;font-size:15px;padding:10px 14px}
 </style>
 </head>
 <body>
@@ -691,7 +692,29 @@ function render(){
  box.replaceChildren(wrap)}
 
 /* installation sur l'écran d'accueil */
+/* ouverte dans TikTok, Instagram, Facebook… : on guide vers Safari ou Chrome */
+function inAppBanner(){
+ const ua=navigator.userAgent||"";
+ if(!/musical_ly|Bytedance|TikTok|Instagram|FBAN|FBAV|FB_IAB|Snapchat|Pinterest/i.test(ua))return false;
+ const url="https://mentalie.github.io/";
+ const android=/android/i.test(ua);
+ const b=$("install");b.hidden=false;b.classList.add("inapp");
+ const t=el("div");
+ t.append(el("strong",null,"⚠️ Tu es dans TikTok (ou une autre appli)"),
+  el("span",null,"Ici, Mentalie ne peut pas s'installer ni t'envoyer de rappels. Copie le lien, puis colle-le dans "+(android?"Chrome":"Safari")+"."+(android?"":" Tu peux aussi toucher ⋯ en haut à droite, puis « Ouvrir dans le navigateur » si tu le vois.")));
+ const row=el("div","inapp-row");
+ const cp=el("button","mini tog","📋 Copier le lien");cp.type="button";
+ cp.onclick=async()=>{let ok=false;
+  try{await navigator.clipboard.writeText(url);ok=true}catch(e){}
+  if(!ok){try{const i=document.createElement("textarea");i.value=url;i.setAttribute("readonly","");i.style.position="fixed";i.style.opacity="0";document.body.appendChild(i);i.select();i.setSelectionRange(0,url.length);ok=document.execCommand("copy");i.remove()}catch(e){}}
+  cp.textContent=ok?"✓ Lien copié !":url};
+ row.append(cp);
+ if(android){const o=el("a","mini tog","🌐 Ouvrir dans Chrome");o.href="intent://mentalie.github.io/#Intent;scheme=https;package=com.android.chrome;end";row.append(o)}
+ t.append(row);b.append(t);return true}
+
+
 function installBanner(){
+ if(inAppBanner())return;
  const standalone=window.matchMedia("(display-mode: standalone)").matches||navigator.standalone===true;
  let seen=false;try{seen=localStorage.getItem("mentalie-install")==="ok"}catch(e){}
  if(standalone||seen)return;
