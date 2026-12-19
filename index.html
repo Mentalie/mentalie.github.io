@@ -371,64 +371,81 @@ async function restoreRows(rows){if(!rows.length)return true;
 async function removeIds(ids){for(const id of ids)items.delete(id);render();const {error}=await sb.from("items").delete().in("id",ids);if(error){oops();return false}return true}
 
 
-/* intelligence des dates (avant le rangement, puis après) */
+/* intelligence des dates : on prépare le texte pour l'IA, puis on corrige par le code ce qu'elle a renvoyé */
 const MONTHS=["janvier","fevrier","mars","avril","mai","juin","juillet","aout","septembre","octobre","novembre","decembre"];
 const frDate=d=>pad(d.getDate())+"/"+pad(d.getMonth()+1)+"/"+d.getFullYear();
 const dayDiff=(a,b)=>Math.round((new Date(b+"T12:00")-new Date(a+"T12:00"))/864e5);
 const shiftYmd=(y,n)=>{const d=new Date(y+"T12:00");d.setDate(d.getDate()+n);return ymd(d)};
 const hm=d=>pad(d.getHours())+":"+pad(d.getMinutes());
+const DAY_RE="(lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche)";
+const STOP=new Set("avant apres pour avec dans sans chez les des une aux sur par pas plus tout tous toute faire penser demain matin soir aujourd hui prochain prochaine semaine lundi mardi mercredi jeudi vendredi samedi dimanche janvier fevrier mars avril mai juin juillet aout septembre octobre novembre decembre heure heures urgent tard".split(" "));
+const words=t=>norm(t).replace(/[^a-z0-9 ]/g," ").split(/\s+/).filter(w=>w.length>=3&&!STOP.has(w)&&!/^\d+$/.test(w));
+function beforeWeekday(day){const k=DAYS.indexOf(day.toLowerCase()),wd=new Date().getDay();let n=(k-wd+7)%7;if(n===0)n=7;return addDays(Math.max(0,n-1))}
+function beforeDate(dd,mon){const now=new Date(),n=parseInt(dd,10);if(n<1||n>31)return null;const mi=mon?MONTHS.indexOf(norm(mon)):-1;
+ let d=new Date(now.getFullYear(),mi>=0?mi:now.getMonth(),n,12);
+ if(mi<0&&n<=now.getDate())d=new Date(now.getFullYear(),now.getMonth()+1,n,12);
+ if(mi>=0&&ymd(d)<=ymd(now))d=new Date(now.getFullYear()+1,mi,n,12);
+ d.setDate(d.getDate()-1);if(ymd(d)<ymd(now))d=new Date(now);return d}
+function eveningSlot(){const now=new Date();let d=new Date(now);d.setHours(18,0,0,0);if(d<=now){d=new Date(now.getTime()+3600e3);d.setSeconds(0,0)}return d}
 function prepDates(raw){
- const now=new Date(),wd=now.getDay(),flags={times:[],urgentTimes:[],ambiguous:null};let t=raw;
- const dayRe="(lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche)";
- // « avant vendredi » : au plus tard la veille
- t=t.replace(new RegExp("\\bavant\\s+(?:le\\s+|ce\\s+)?"+dayRe+"(\\s+prochain)?\\b","gi"),(m,day)=>{const k=DAYS.indexOf(day.toLowerCase());let n=(k-wd+7)%7;if(n===0)n=7;const d=addDays(Math.max(0,n-1));return"au plus tard le "+frDate(d)});
- // « avant le 15 (janvier) » : au plus tard le 14
- t=t.replace(/\bavant\s+le\s+(\d{1,2})(?:er)?(?:\s+([a-zéèêûô]+))?/gi,(m,dd,mon)=>{const n=parseInt(dd,10);if(n<1||n>31)return m;
-  let mi=mon?MONTHS.indexOf(norm(mon)):-1;const keep=mon&&mi<0?" "+mon:"";
-  let d=new Date(now.getFullYear(),mi>=0?mi:now.getMonth(),n,12);
-  if(mi<0&&n<=now.getDate())d=new Date(now.getFullYear(),now.getMonth()+1,n,12);
-  if(mi>=0&&ymd(d)<=ymd(now))d=new Date(now.getFullYear()+1,mi,n,12);
-  d.setDate(d.getDate()-1);if(ymd(d)<ymd(now))d=new Date(now);return"au plus tard le "+frDate(d)+keep});
- // « ce soir » : rappel à 18 h (ou dans 1 h si 18 h est passé), et urgent
- if(/\bce\s+soir\b/i.test(t)){let d=new Date(now);d.setHours(18,0,0,0);if(d<=now){d=new Date(now.getTime()+3600e3)}
-  const T=hm(d),D=ymd(d);flags.times.push(D+" "+T);flags.urgentTimes.push(D+" "+T);
-  t=t.replace(/\bce\s+soir\b/gi,(D===ymd(now)?"aujourd'hui":"le "+frDate(d))+" à "+T.replace(":","h")+" (urgent)")}
- // « demain matin » : rappel à 8 h
- if(/\bdemain\s+matin\b/i.test(t)){const d=addDays(1);d.setHours(8,0,0,0);flags.times.push(ymd(d)+" 08:00");t=t.replace(/\bdemain\s+matin\b/gi,"demain à 8h")}
- // jour de la semaine qui tombe aujourd'hui : on demandera après le rangement
- const today=DAYS[wd];const amb=new RegExp("\\b(?:ce\\s+)?("+today+")\\b(?!\\s+prochain)","gi");
- if(amb.test(t)){flags.ambiguous=today;t=t.replace(amb,"aujourd'hui")}
- return {text:t,flags}}
+ const now=new Date(),today=DAYS[now.getDay()];const rules=[];let ambiguous=null;
+ const segs=raw.split(/\s*(?:[,;\n]|\bet\b|\bpuis\b)\s*/i).map(x=>x.trim()).filter(Boolean);
+ for(const seg of segs){const r={seg};let m;
+  if(m=seg.match(new RegExp("\\bavant\\s+(?:le\\s+|ce\\s+)?"+DAY_RE+"\\b","i")))r.due=ymd(beforeWeekday(m[1]));
+  else if(m=seg.match(/\bavant\s+le\s+(\d{1,2})(?:er)?(?:\s+([a-zéèêûô]+))?/i)){const d=beforeDate(m[1],m[2]);if(d)r.due=ymd(d)}
+  if(/\bce\s+soir\b/i.test(seg)){const d=eveningSlot();r.due=ymd(d);r.time=hm(d);r.remind=1;r.urgent=true}
+  if(/\bdemain\s+matin\b/i.test(seg)){r.due=ymd(addDays(1));r.time="08:00";r.remind=1}
+  if(!r.due&&new RegExp("\\b"+today+"\\b(?!\\s+prochain)","i").test(seg)&&!/\bavant\b/i.test(seg)){r.due=ymd(now);r.amb=true;ambiguous=today}
+  if(r.due)rules.push(r)}
+ // texte envoyé à l'IA : on lui donne déjà les bonnes dates
+ let t=raw;
+ t=t.replace(new RegExp("\\bavant\\s+(?:le\\s+|ce\\s+)?"+DAY_RE+"(\\s+prochain)?\\b","gi"),(m,day)=>"au plus tard le "+frDate(beforeWeekday(day)));
+ t=t.replace(/\bavant\s+le\s+(\d{1,2})(?:er)?(?:\s+([a-zéèêûô]+))?/gi,(m,dd,mon)=>{const d=beforeDate(dd,mon);if(!d)return m;const keep=mon&&MONTHS.indexOf(norm(mon))<0?" "+mon:"";return"au plus tard le "+frDate(d)+keep});
+ t=t.replace(/\bce\s+soir\b/gi,()=>{const d=eveningSlot();return(ymd(d)===ymd(now)?"aujourd'hui":"le "+frDate(d))+" à "+hm(d).replace(":","h")});
+ t=t.replace(/\bdemain\s+matin\b/gi,"demain à 8h");
+ if(ambiguous)t=t.replace(new RegExp("\\b(?:ce\\s+)?"+today+"\\b(?!\\s+prochain)","gi"),"aujourd'hui");
+ return {text:t,rules,ambiguous}}
 const EVENT_RE=/\b(anniv|anniversaire|f[eê]te|mariage|bapt[eê]me|naissance|cr[eé]maill[eè]re|pot de d[eé]part)\b/i;
-function eventName(txt){let e=txt.replace(/^\s*(acheter|trouver|prendre|choisir|commander)?\s*(le|un|les)?\s*cadeaux?\s*(pour\s+)?(d'|de\s+|du\s+|l')?\s*/i,"").trim();
+const isGiftTxt=t=>/cadeau/i.test(t);
+function eventName(txt){let e=txt.replace(/\(.*?\)/g,"").replace(/[,:;-]?\s*(penser\s+(au|à\s+un|à\s+acheter\s+le|à\s+acheter\s+un)\s+cadeau|avec\s+(un\s+)?cadeau|\+\s*cadeau)\s*$/i,"");
+ e=e.replace(/^\s*(penser\s+(au|à)\s+)?(acheter|trouver|prendre|choisir|commander)?\s*(le|un|les)?\s*cadeaux?\s*(pour\s+)?(d'|de\s+|du\s+|l')?\s*/i,"").trim();
  e=e.replace(/^anniv(ersaire)?\b\s*(de\s+|d')?/i,(m,a,de)=>"Anniversaire "+(de?de:"de "));return e.charAt(0).toUpperCase()+e.slice(1)}
 function giftLabel(ev){const l=ev.charAt(0).toLowerCase()+ev.slice(1);return/^anniversaire/i.test(ev)?"Acheter le cadeau pour l'"+l:/^f[eê]te/i.test(ev)?"Acheter le cadeau pour la "+l:"Acheter le cadeau pour « "+ev+" »"}
-function postDates(list,flags){
- const td=ymd(new Date());const out=[];
+const giftDue=evDue=>{const td=ymd(new Date());return dayDiff(td,evDue)<4?td:shiftYmd(evDue,-4)};
+function postDates(list,pd){
+ // 1. on applique les règles de date au bon élément (celui qui partage le plus de mots avec le morceau de phrase)
+ const used=new Set();
+ for(const r of pd.rules){const sw=words(r.seg);let best=-1,score=0;
+  list.forEach((it,i)=>{if(used.has(i))return;const iw=words(it.text);const sc=iw.filter(w=>sw.includes(w)).length;if(sc>score){score=sc;best=i}});
+  if(best<0&&list.length===1&&pd.rules.length===1)best=0;
+  if(best<0)continue;used.add(best);const it=list[best];
+  it.due=r.due;if(r.time){it.due_time=r.time;it.remind_before=r.remind||60}if(r.urgent)it.urgent=true;if(r.amb)it._amb=true}
+ // 2. anniversaires et événements : un élément « Acheter le cadeau pour… » 4 jours avant
+ const out=[];const taken=new Set();
+ const gifts=list.filter(it=>isGiftTxt(it.text)&&!EVENT_RE.test(it.text));
  for(const it of list){
-  const key=it.due&&it.due_time?it.due+" "+it.due_time:"";
-  if(key&&flags.times.includes(key))it.remind_before=1;
-  if(key&&flags.urgentTimes.includes(key))it.urgent=true;
-  if(it.due&&EVENT_RE.test(it.text)){
-   const hasGift=/cadeau/i.test(it.text);const ev=hasGift?eventName(it.text):it.text;
-   const gd=dayDiff(td,it.due)<4?td:shiftYmd(it.due,-4);
-   const other=list.find(o=>o!==it&&/cadeau/i.test(o.text)&&!EVENT_RE.test(o.text));
-   out.push({...it,text:ev.slice(0,300),_event:true});
-   if(other){other.due=gd;other._giftFor=ev}else out.push({text:giftLabel(ev).slice(0,300),cat:it.cat,ray:null,due:gd,due_time:null,urgent:false,_giftFor:ev});
-   continue}
+  if(gifts.includes(it))continue;
+  if(EVENT_RE.test(it.text)&&!/^acheter le cadeau/i.test(it.text)){
+   const ev=isGiftTxt(it.text)?eventName(it.text):it.text.replace(/\s*\(.*?\)\s*/g,"").trim();
+   const evItem={...it,text:ev.slice(0,300)};out.push(evItem);
+   const g=gifts.find(x=>!taken.has(x));if(g)taken.add(g);
+   const gift=g||{cat:it.cat,ray:null,urgent:false};
+   gift.text=giftLabel(ev).slice(0,300);gift.due=it.due?giftDue(it.due):(gift.due||null);gift.due_time=null;gift.remind_before=null;gift.ray=null;if(gift.cat==="courses")gift.cat=it.cat;
+   gift._giftOf=evItem;out.push(gift);continue}
   out.push(it)}
+ for(const g of gifts)if(!taken.has(g))out.push(g);
  return out}
-function askAmbiguous(rows,day){
- const td=ymd(new Date());const isGift=r=>/^acheter le cadeau/i.test(r.text);const evs=rows.filter(r=>r.due===td&&!isGift(r));
- const box=$("ask");if(!evs.length){box.hidden=true;return}
+function askAmbiguous(list,rows,day){
+ const box=$("ask");const pairs=list.map((it,i)=>[it,rows[i]]).filter(([it,r])=>it._amb&&r&&r.id);
+ if(!pairs.length){box.hidden=true;return}
  const Day=day.charAt(0).toUpperCase()+day.slice(1);
- const name=evs.length===1?"« "+evs[0].text+" »":"Ce que tu as dit pour "+day;
+ const name=pairs.length===1?"« "+pairs[0][1].text+" »":"Ce que tu as dit pour "+day;
  box.replaceChildren(el("span",null,name+", c'est aujourd'hui ou "+day+" prochain ?"));
  const a=el("button",null,"Aujourd'hui");a.type="button";const b=el("button","yes",Day+" prochain");b.type="button";
- a.onclick=()=>{box.hidden=true};
- b.onclick=async()=>{box.hidden=true;for(const r of evs){const nd=shiftYmd(r.due,7);await upd(r.id,{due:nd,notified_at:null});
-   const gift=rows.find(g=>isGift(g)&&g.text.toLowerCase().includes(r.text.toLowerCase()));
-   if(gift&&items.has(gift.id))await upd(gift.id,{due:shiftYmd(nd,-4)})}
+ a.onclick=()=>{box.hidden=true;hint.textContent="C'est noté pour aujourd'hui ✨"};
+ b.onclick=async()=>{box.hidden=true;const td=ymd(new Date()),nd=shiftYmd(td,7);
+  for(const [it,r] of pairs){await upd(r.id,{due:nd,notified_at:null});
+   const gi=list.findIndex(g=>g._giftOf===it);const gr=gi>=0?rows[gi]:null;if(gr&&items.has(gr.id))await upd(gr.id,{due:giftDue(nd)})}
   hint.textContent="C'est noté pour "+day+" prochain ✨"};
  box.append(a,b);box.hidden=false}
 
@@ -443,13 +460,13 @@ form.addEventListener("submit",async e=>{
  let list=null;const pd=prepDates(raw);
  if(aiOk){try{list=await aiSort(pd.text)}catch(err){list=null}}
  if(!list||!list.length)list=localSort(pd.text);
- list=postDates(list,pd.flags);
+ list=postDates(list,pd);
  const ok=await addItems(list);
  if(ok){
   inp.value="";base="";
   hint.textContent=(list.length>1?list.length+" éléments rangés : ":"Rangé dans ")+summary(list)+".";installBanner();
   if(cur==="done"||cur==="week"||cur==="share")setTab("all");
-  if(pd.flags.ambiguous&&Array.isArray(ok))askAmbiguous(ok,pd.flags.ambiguous);else $("ask").hidden=true}
+  if(pd.ambiguous&&Array.isArray(ok))askAmbiguous(list,ok,pd.ambiguous);else $("ask").hidden=true}
  busy=false;drop.disabled=false;drop.textContent="Déposer, je range pour toi"});
 inp.addEventListener("keydown",e=>{if(e.key==="Enter"&&(e.metaKey||e.ctrlKey)){e.preventDefault();form.requestSubmit()}});
 
@@ -760,9 +777,15 @@ function weekView(){
  if(!done.length)c1.append(el("p",null,"Rien de coché cette semaine, et ce n'est pas grave. Une chose à la fois."));
  for(const c of CATS){if(!per[c.k])continue;const r=el("div","bar");r.style.setProperty("--c",c.c);r.append(el("span",null,c.n),el("b",null,String(per[c.k])));const tr=el("div");const f=el("i");f.style.width=(per[c.k]/mx*100)+"%";tr.append(f);r.append(tr);c1.append(r)}
  const c2=el("div");c2.append(el("h3",null,"Ce qui attend"));
- const wk=ymd(addDays(6)),t0=ymd(new Date());const soon=open.filter(d=>d.due&&d.due>=t0&&d.due<=wk).sort((a,b)=>a.due<b.due?-1:a.due>b.due?1:(a.due_time||"99")<(b.due_time||"99")?-1:1);
- c2.append(el("p",null,open.length?open.length+(open.length>1?" éléments en attente":" élément en attente")+(soon.length?", dont "+soon.length+" avec une date dans les 7 prochains jours :":"."):"Rien en attente. Profite."));
- for(const d of soon){const r=el("div","bar");r.style.setProperty("--c",(CAT[d.cat]||CAT.autre).c);r.append(el("span",null,d.text),el("b",null,dueLabel(d.due)));c2.append(r)}
+ const t0=ymd(new Date()),wk=shiftYmd(t0,6);
+ const soon=open.filter(d=>d.due&&d.due>=t0&&d.due<=wk).sort((a,b)=>a.due<b.due?-1:a.due>b.due?1:(a.due_time||"99")<(b.due_time||"99")?-1:1);
+ const byDay=new Map();for(const d of soon){if(!byDay.has(d.due))byDay.set(d.due,[]);byDay.get(d.due).push(d)}
+ const blocks=[];let shown=0;
+ for(const [day,list] of byDay){const lab=day===t0?"Aujourd'hui":day===shiftYmd(t0,1)?"Demain":parseYmd(day).toLocaleDateString("fr-FR",{weekday:"long",day:"numeric",month:"long"});
+  const h=el("p","wday",lab.charAt(0).toUpperCase()+lab.slice(1));h.style.cssText="margin:14px 0 2px;font-weight:700";blocks.push(h);
+  for(const d of list){const r=el("div","bar");r.style.setProperty("--c",(CAT[d.cat]||CAT.autre).c);r.append(el("span",null,d.text),el("b",null,d.due_time||""));blocks.push(r);shown++}}
+ c2.append(el("p",null,open.length?open.length+(open.length>1?" éléments en attente":" élément en attente")+(shown?", dont "+shown+" avec une date dans les 7 prochains jours :":"."):"Rien en attente. Profite."));
+ for(const n of blocks)c2.append(n);
  cols.append(c1,c2);w.append(cols);
  w.append(journal());
  if(CFG.feedbackUrl&&/^https:\/\//.test(CFG.feedbackUrl)){const a=el("a","mini main","Donner mon avis sur Mentalie");a.href=CFG.feedbackUrl;a.target="_blank";a.rel="noopener";a.style.justifySelf="start";w.append(a)}
@@ -823,7 +846,7 @@ function render(){
  const all=[...items.entries()];
  const open=all.filter(([,d])=>!d.done),done=all.filter(([,d])=>d.done&&!d.archived);
  const tdy0=ymd(new Date());
- const today=open.filter(([,d])=>d.urgent||(d.due&&d.due<=tdy0)).sort(byOrder);
+ const today=open.filter(([,d])=>d.due?d.due<=tdy0:!!d.urgent).sort(byOrder);
  $("nToday").textContent=today.length||"";$("nAll").textContent=open.length||"";$("nDone").textContent=done.length||"";
  legend();
  const wrap=el("div","groups");
