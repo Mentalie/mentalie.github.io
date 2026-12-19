@@ -465,11 +465,12 @@ mic.addEventListener("click",()=>{
  if(listening&&rec){try{rec.stop()}catch(x){}return}
  base=inp.value.trim()?inp.value.trim()+", ":"";
  let finals="",failed=false;
- rec=new SR();rec.lang="fr-FR";rec.interimResults=true;rec.continuous=true;
+ const iOS=/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==="MacIntel"&&navigator.maxTouchPoints>1);
+ rec=new SR();rec.lang="fr-FR";rec.interimResults=true;rec.continuous=!iOS;let heard=false;
  rec.onstart=()=>setListening(true);
- rec.onresult=ev=>{let interim="";for(let i=ev.resultIndex;i<ev.results.length;i++){const r=ev.results[i];if(r.isFinal)finals+=r[0].transcript+" ";else interim+=r[0].transcript}inp.value=base+finals+interim};
- rec.onerror=ev=>{failed=true;if(ev.error==="not-allowed"||ev.error==="service-not-allowed"){hint.textContent="Le micro est bloqué. Autorise-le dans les réglages du téléphone, ou utilise le micro du clavier."}};
- rec.onend=()=>{setListening(false);if(!failed&&inp.value.trim()&&!busy)setTimeout(()=>form.requestSubmit(),300)};
+ rec.onresult=ev=>{heard=true;let interim="";for(let i=ev.resultIndex;i<ev.results.length;i++){const r=ev.results[i];if(r.isFinal)finals+=r[0].transcript+" ";else interim+=r[0].transcript}inp.value=base+finals+interim};
+ rec.onerror=ev=>{failed=true;if(ev.error==="not-allowed"||ev.error==="service-not-allowed"){hint.textContent="Le micro est bloqué. Autorise-le dans les réglages du téléphone, ou utilise le micro 🎤 du clavier."}else if(ev.error!=="aborted"){hint.textContent="Je n'ai rien entendu. Réessaie, ou touche la zone de texte puis le micro 🎤 du clavier."}};
+ rec.onend=()=>{setListening(false);if(!failed&&!heard){hint.textContent="Je n'ai rien entendu. Réessaie, ou touche la zone de texte puis le micro 🎤 du clavier.";return}if(!failed&&inp.value.trim()&&!busy)setTimeout(()=>form.requestSubmit(),300)};
  try{rec.start()}catch(x){hint.textContent="La dictée n'a pas démarré. Utilise le micro du clavier."}});
 
 /* onglets */
