@@ -361,7 +361,7 @@ let toastT=null;
 function hideToast(){clearTimeout(toastT);toastT=null;const t=$("toast");t.classList.remove("on");setTimeout(()=>{if(!t.classList.contains("on"))t.replaceChildren()},300)}
 function showToast(msg,undo){const t=$("toast");clearTimeout(toastT);t.replaceChildren(el("span",null,msg));
  if(undo){const b=el("button","mini","Annuler");b.type="button";b.onclick=async()=>{hideToast();await undo()};t.append(b)}
- t.classList.add("on");toastT=setTimeout(hideToast,undo?9000:4000)}
+ t.classList.add("on");toastT=setTimeout(hideToast,undo?10000:4000)}
 async function restoreRows(rows){if(!rows.length)return true;
  const ordered=[...rows.filter(r=>!r.parent_id),...rows.filter(r=>r.parent_id)];
  const {error}=await sb.from("items").insert(ordered);if(error){oops();return false}
@@ -492,7 +492,7 @@ async function addTemplate(t){
  const ok=await addItems(t.s.map(x=>({text:x,cat:t.c,ray:null,due:null,urgent:false,parent_id:data[0].id})));
  busy=false;
  if(ok){const parentId=data[0].id;const added=[parentId,...kidsOf(parentId).map(([k])=>k)];
-  setTab("all");setTplHint("📋 Liste « "+title+" » ajoutée : "+t.s.length+" étapes. Supprime ce qui ne te concerne pas, ajoute ce qui manque.",parentId);
+  setTab("all");
   showToast("Liste ajoutée ✨",async()=>{if(await removeIds(added))clearTplHint()})}}
 
 /* découpe-moi ça */
