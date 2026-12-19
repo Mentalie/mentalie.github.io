@@ -184,6 +184,18 @@ h1{color:#fff!important;text-shadow:0 1px 1px rgb(0 0 0/.18)}
 .promise{margin:12px 0 0;max-width:46ch;font-size:17px;line-height:1.45;font-weight:600;color:#fff;opacity:.95;text-shadow:0 1px 2px rgb(0 0 0/.25)}
 .note{font-size:12.5px!important;text-align:center;margin-left:auto;margin-right:auto;opacity:.9}
 .banner .later{grid-column:1/-1;justify-self:start;margin-top:6px}
+.toast{position:fixed;left:50%;bottom:calc(18px + env(safe-area-inset-bottom));transform:translate(-50%,20px);opacity:0;pointer-events:none;z-index:60;display:flex;align-items:center;gap:14px;max-width:calc(100vw - 32px);background:var(--card,#fff);color:var(--ink,#3b2232);border-radius:999px;padding:10px 12px 10px 20px;box-shadow:0 14px 36px rgb(40 15 30/.28);font-size:16px;font-weight:600;transition:opacity .25s,transform .25s}
+.toast.on{opacity:1;transform:translate(-50%,0);pointer-events:auto}
+.toast .mini{white-space:nowrap}.toast span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tplov{position:fixed;inset:0;z-index:70;background:rgb(40 15 30/.45);display:flex;align-items:flex-end;justify-content:center;padding:16px}
+@media(min-width:640px){.tplov{align-items:center}}
+.tplsheet{background:var(--card,#fff);border-radius:28px;box-shadow:0 24px 60px rgb(40 15 30/.35);width:min(520px,100%);max-height:82vh;display:flex;flex-direction:column;overflow:hidden}
+.tplsheet h3{font-family:"Quicksand",sans-serif;font-size:22px;margin:0;padding:22px 22px 6px}
+.tplsheet .sub{margin:0;padding:0 22px 10px;color:var(--soft);font-size:15px}
+.tplsheet ul{list-style:none;margin:0;padding:4px 22px 12px;overflow:auto}
+.tplsheet li{padding:9px 0 9px 28px;position:relative;border-bottom:1px solid var(--line);font-size:16px}
+.tplsheet li::before{content:"○";position:absolute;left:4px;color:var(--rose,#d63f7f)}
+.tplsheet .acts{display:flex;gap:10px;justify-content:flex-end;padding:14px 22px calc(18px + env(safe-area-inset-bottom));border-top:1px solid var(--line)}
 </style>
 </head>
 <body>
@@ -195,6 +207,7 @@ h1{color:#fff!important;text-shadow:0 1px 1px rgb(0 0 0/.18)}
 
 <div id="fatal" class="fatal" hidden></div>
 <div id="install" class="banner" hidden></div>
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
 
 <form class="tray" id="form" autocomplete="off">
 <label for="inp">Qu'est-ce qui te trotte dans la tête ? 💭</label>
@@ -332,8 +345,24 @@ async function upd(id,patch){const old=items.get(id);if(!old)return;items.set(id
  const {error}=await sb.from("items").update(patch).eq("id",id);if(error)oops()}
 async function archive(ids){for(const id of ids){const o=items.get(id);if(o)items.set(id,{...o,archived:true})}render();
  const {error}=await sb.from("items").update({archived:true}).in("id",ids);if(error)oops()}
-async function del(ids){ids=[...new Set([...ids,...ids.flatMap(id=>kidsOf(id).map(([k])=>k))])];for(const id of ids)items.delete(id);render();
- const {error}=await sb.from("items").delete().in("id",ids);if(error)oops()}
+async function del(ids){const first=items.get(ids[0]);const hasKids=ids.some(id=>kidsOf(id).length);
+ ids=[...new Set([...ids,...ids.flatMap(id=>kidsOf(id).map(([k])=>k))])];
+ const rows=ids.map(id=>items.get(id)).filter(Boolean).map(r=>({...r}));
+ if(!(await removeIds(ids)))return;
+ const msg=hasKids?"Liste supprimée":(first&&first.parent_id?"Étape supprimée":"Supprimé");
+ showToast(msg,async()=>{if(await restoreRows(rows))hint.textContent=""})}
+/* messages de confirmation avec « Annuler » (disparaissent seuls, et au changement d'onglet) */
+let toastT=null;
+function hideToast(){clearTimeout(toastT);toastT=null;const t=$("toast");t.classList.remove("on");setTimeout(()=>{if(!t.classList.contains("on"))t.replaceChildren()},300)}
+function showToast(msg,undo){const t=$("toast");clearTimeout(toastT);t.replaceChildren(el("span",null,msg));
+ if(undo){const b=el("button","mini","Annuler");b.type="button";b.onclick=async()=>{hideToast();await undo()};t.append(b)}
+ t.classList.add("on");toastT=setTimeout(hideToast,undo?9000:4000)}
+async function restoreRows(rows){if(!rows.length)return true;
+ const ordered=[...rows.filter(r=>!r.parent_id),...rows.filter(r=>r.parent_id)];
+ const {error}=await sb.from("items").insert(ordered);if(error){oops();return false}
+ for(const r of ordered)items.set(r.id,r);render();return true}
+async function removeIds(ids){for(const id of ids)items.delete(id);render();const {error}=await sb.from("items").delete().in("id",ids);if(error){oops();return false}return true}
+
 
 /* dépôt */
 form.addEventListener("submit",async e=>{
@@ -390,8 +419,11 @@ const TPL=[
  {n:"🎂 Anniversaire d'enfant",c:"enfants",s:["Choisir la date et le thème","Faire la liste des invités","Envoyer les invitations","Réserver le lieu ou préparer la maison","Commander ou faire le gâteau","Acheter bougies, déco et ballons","Prévoir les jeux et animations","Préparer les sachets surprises","Acheter les boissons et le goûter","Acheter le cadeau"]}];
 const tplBtn=$("tplBtn"),tplBox=$("tpls");
 let myTpls=[],tplEditing=false;
-function tile(t,mine){const b=el("button",mine?"mine":null);b.type="button";b.append(document.createTextNode(t.n),el("small",null,t.s.length+" étape"+(t.s.length>1?"s":"")));b.onclick=e=>{if(e.target.closest(".del"))return;addTemplate(t)};
- if(mine){const x=el("span","del","×");x.setAttribute("role","button");x.setAttribute("aria-label","Supprimer la liste "+t.name);x.onclick=async ev=>{ev.stopPropagation();if(!confirm("Supprimer ta liste « "+t.name+" » ?"))return;myTpls=myTpls.filter(o=>o.id!==t.id);renderTpls();await sb.from("templates").delete().eq("id",t.id)};b.append(x)}
+function tile(t,mine){const b=el("button",mine?"mine":null);b.type="button";b.append(document.createTextNode(t.n),el("small",null,t.s.length+" étape"+(t.s.length>1?"s":"")));b.onclick=e=>{if(e.target.closest(".del"))return;previewTemplate(t)};
+ if(mine){const x=el("span","del","×");x.setAttribute("role","button");x.setAttribute("aria-label","Supprimer la liste "+t.name);x.onclick=async ev=>{ev.stopPropagation();const row=myTpls.find(o=>o.id===t.id);const pos=myTpls.indexOf(row);if(!row)return;
+  myTpls=myTpls.filter(o=>o.id!==t.id);renderTpls();const {error}=await sb.from("templates").delete().eq("id",t.id);
+  if(error){myTpls.splice(pos,0,row);renderTpls();oops();return}
+  showToast("Liste « "+t.name+" » supprimée",async()=>{const {error:e2}=await sb.from("templates").insert([{...row}]);if(e2){oops();return}myTpls.splice(Math.min(pos,myTpls.length),0,row);renderTpls()})};b.append(x)}
  return b}
 function splitSteps(raw){const lines=raw.split(/\n/).map(x=>x.trim()).filter(Boolean);const parts=lines.length>1?lines:raw.split(/[,;]/).map(x=>x.trim()).filter(Boolean);return parts.map(x=>(x.charAt(0).toUpperCase()+x.slice(1)).slice(0,300)).slice(0,40)}
 function renderTpls(){
@@ -431,9 +463,20 @@ function showSeason(){const box=$("season");const t=seasonTpl();
  const has=t&&[...items.values()].some(d=>d.text===title&&!d.parent_id);
  if(!t||off||has){box.hidden=true;return}
  box.replaceChildren();box.append(el("span",null,SEASON_MSG[t.n]));
- const y=el("button","yes","Oui");y.type="button";y.onclick=()=>{try{localStorage.setItem(seasonKey(t),"1")}catch(x){}box.hidden=true;addTemplate(t)};
+ const y=el("button","yes","Oui");y.type="button";y.onclick=()=>{try{localStorage.setItem(seasonKey(t),"1")}catch(x){}box.hidden=true;previewTemplate(t)};
  const n=el("button","no","×");n.type="button";n.setAttribute("aria-label","Masquer la suggestion");n.onclick=()=>{try{localStorage.setItem(seasonKey(t),"1")}catch(x){}box.hidden=true};
  box.append(y,n);box.hidden=false}
+function previewTemplate(t){
+ if(document.querySelector(".tplov"))return;
+ tplBox.hidden=true;tplBtn.setAttribute("aria-expanded","false");
+ const ov=el("div","tplov");ov.setAttribute("role","dialog");ov.setAttribute("aria-modal","true");
+ const sh=el("div","tplsheet");const title=t.n;
+ const h=el("h3",null,title);const sub=el("p","sub",t.s.length+" étape"+(t.s.length>1?"s":"")+". Tu pourras ensuite retirer ce qui ne te concerne pas.");
+ const ul=el("ul");for(const x of t.s)ul.append(el("li",null,x));
+ const acts=el("div","acts");const no=el("button","mini","Pas maintenant");no.type="button";const ok=el("button","mini main","Ajouter cette liste");ok.type="button";
+ const close=()=>{ov.remove();document.removeEventListener("keydown",esc)};const esc=e=>{if(e.key==="Escape")close()};
+ no.onclick=close;ov.onclick=e=>{if(e.target===ov)close()};ok.onclick=()=>{close();addTemplate(t)};
+ document.addEventListener("keydown",esc);acts.append(no,ok);sh.append(h,sub,ul,acts);ov.append(sh);document.body.append(ov);ok.focus()}
 async function addTemplate(t){
  if(busy)return;if(!hh){hint.textContent="Connexion en cours, réessaie dans un instant.";return}
  busy=true;tplBox.hidden=true;tplBtn.setAttribute("aria-expanded","false");
@@ -443,7 +486,9 @@ async function addTemplate(t){
  items.set(data[0].id,data[0]);
  const ok=await addItems(t.s.map(x=>({text:x,cat:t.c,ray:null,due:null,urgent:false,parent_id:data[0].id})));
  busy=false;
- if(ok){hint.textContent="📋 Liste « "+title+" » ajoutée : "+t.s.length+" étapes. Supprime ce qui ne te concerne pas, ajoute ce qui manque.";setTab("all")}}
+ if(ok){const parentId=data[0].id;const added=[parentId,...kidsOf(parentId).map(([k])=>k)];
+  hint.textContent="📋 Liste « "+title+" » ajoutée : "+t.s.length+" étapes. Supprime ce qui ne te concerne pas, ajoute ce qui manque.";setTab("all");
+  showToast("Liste ajoutée ✨",async()=>{if(await removeIds(added))hint.textContent=""})}}
 
 /* découpe-moi ça */
 async function splitItem(id,d){
@@ -519,7 +564,7 @@ mic.addEventListener("click",()=>{
 /* onglets */
 for(const b of document.querySelectorAll("#tabs button"))b.addEventListener("click",()=>setTab(b.dataset.v));
 $("shareBtn").addEventListener("click",()=>{setTab("share");$("tabs").scrollIntoView({behavior:"smooth",block:"start"})});
-function setTab(v){cur=v;for(const b of document.querySelectorAll("#tabs button"))b.setAttribute("aria-selected",String(b.dataset.v===v));render()}
+function setTab(v){if(v!==cur)hideToast();cur=v;for(const b of document.querySelectorAll("#tabs button"))b.setAttribute("aria-selected",String(b.dataset.v===v));render()}
 
 const byOrder=(a,b)=>(Number(b[1].urgent)-Number(a[1].urgent))||((a[1].due||"9999")<(b[1].due||"9999")?-1:(a[1].due||"9999")>(b[1].due||"9999")?1:0)||(Date.parse(b[1].created_at)-Date.parse(a[1].created_at));
 
