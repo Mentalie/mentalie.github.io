@@ -460,19 +460,58 @@ const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
 let rec=null,base="";
 const IOSD=/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==="MacIntel"&&navigator.maxTouchPoints>1);
 if(SR){mic.hidden=false;hint.textContent="Appuie sur « Parler » et dis tout ce qui te passe par la tête. Dès que tu t'arrêtes, je range."}
-function setListening(v){listening=v;mic.classList.toggle("live",v);$("micTxt").textContent=v?"J'écoute… stop":"Parler"}
+function setListening(v){listening=v;mic.classList.toggle("live",v);$("micTxt").textContent=v?"J'écoute… (touche pour finir)":"Parler"}
+/* dictée : on enregistre la voix et le serveur la transcrit (marche aussi sur iPhone et dans l'appli installée) */
+const canRec=!!(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia&&window.MediaRecorder);
+if(canRec){mic.hidden=false;hint.textContent="Appuie sur « Parler » et dis tout ce qui te passe par la tête. Dès que tu t'arrêtes, je range."}
+let mrec=null,mstream=null,actx=null,vadTimer=null,maxTimer=null,chunks=[];
+function stopTracks(){try{mstream&&mstream.getTracks().forEach(t=>t.stop())}catch(x){}mstream=null;try{actx&&actx.close()}catch(x){}actx=null;clearInterval(vadTimer);clearTimeout(maxTimer)}
+function blobToB64(b){return new Promise((ok,ko)=>{const r=new FileReader();r.onload=()=>ok(String(r.result).split(",")[1]||"");r.onerror=ko;r.readAsDataURL(b)})}
+async function sendAudio(blob,mime){
+ $("micTxt").textContent="J'écris…";mic.disabled=true;
+ try{
+  if(blob.size<1500){hint.textContent="Je n'ai rien entendu. Réessaie en parlant un peu plus près du téléphone.";return}
+  const audio=await blobToB64(blob);
+  const {data,error}=await sb.functions.invoke("transcrire",{body:{audio,mime}});
+  if(error||!data||data.error)throw new Error((data&&data.error)||"transcription");
+  const t=String(data.text||"").trim();
+  if(!t){hint.textContent="Je n'ai rien entendu. Réessaie en parlant un peu plus près du téléphone.";return}
+  const base=inp.value.trim()?inp.value.trim()+", ":"";
+  inp.value=base+t;
+  if(!busy)setTimeout(()=>form.requestSubmit(),300);
+ }catch(x){hint.textContent="La dictée n'a pas marché cette fois. Réessaie, ou écris ta liste."}
+ finally{mic.disabled=false;$("micTxt").textContent="Parler"}
+}
+async function startRec(){
+ try{mstream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true}})}
+ catch(x){hint.textContent="Le micro est bloqué. Autorise-le dans les réglages du téléphone (Safari → Micro), puis réessaie.";return}
+ const types=["audio/mp4","audio/webm;codecs=opus","audio/webm","audio/ogg"];
+ const mime=types.find(t=>MediaRecorder.isTypeSupported&&MediaRecorder.isTypeSupported(t))||"";
+ try{mrec=mime?new MediaRecorder(mstream,{mimeType:mime}):new MediaRecorder(mstream)}catch(x){mrec=new MediaRecorder(mstream)}
+ chunks=[];
+ mrec.ondataavailable=e=>{if(e.data&&e.data.size)chunks.push(e.data)};
+ mrec.onstop=()=>{const type=mrec.mimeType||mime||"audio/mp4";const blob=new Blob(chunks,{type});stopTracks();setListening(false);mrec=null;sendAudio(blob,type)};
+ mrec.start();setListening(true);hint.textContent="Je t'écoute… Dès que tu t'arrêtes, je range.";
+ // arrêt automatique après un silence d'environ 1,8 s (une fois qu'on a commencé à parler), et au bout de 60 s maximum
+ try{const AC=window.AudioContext||window.webkitAudioContext;actx=new AC();const src=actx.createMediaStreamSource(mstream);const an=actx.createAnalyser();an.fftSize=1024;src.connect(an);
+  const buf=new Uint8Array(an.fftSize);let spoke=false,quiet=0,t0=Date.now();
+  vadTimer=setInterval(()=>{an.getByteTimeDomainData(buf);let sum=0;for(let i=0;i<buf.length;i++){const v=(buf[i]-128)/128;sum+=v*v}const rms=Math.sqrt(sum/buf.length);
+   if(rms>0.04){spoke=true;quiet=0}else if(spoke){quiet+=100}
+   if((spoke&&quiet>=1800)||(!spoke&&Date.now()-t0>8000)){if(mrec&&mrec.state==="recording")mrec.stop()}},100)}catch(x){}
+ maxTimer=setTimeout(()=>{if(mrec&&mrec.state==="recording")mrec.stop()},60000);
+}
 mic.addEventListener("click",()=>{
+ if(canRec){if(mrec&&mrec.state==="recording"){mrec.stop();return}if(mic.disabled)return;startRec();return}
  if(!SR)return;
  if(listening&&rec){try{rec.stop()}catch(x){}return}
  base=inp.value.trim()?inp.value.trim()+", ":"";
- let finals="",failed=false;
- const iOS=/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==="MacIntel"&&navigator.maxTouchPoints>1);
- rec=new SR();rec.lang="fr-FR";rec.interimResults=true;rec.continuous=!iOS;let heard=false;
+ let finals="",failed=false,heard=false;
+ rec=new SR();rec.lang="fr-FR";rec.interimResults=true;rec.continuous=false;
  rec.onstart=()=>setListening(true);
  rec.onresult=ev=>{heard=true;let interim="";for(let i=ev.resultIndex;i<ev.results.length;i++){const r=ev.results[i];if(r.isFinal)finals+=r[0].transcript+" ";else interim+=r[0].transcript}inp.value=base+finals+interim};
- rec.onerror=ev=>{failed=true;if(ev.error==="not-allowed"||ev.error==="service-not-allowed"){hint.textContent="Le micro est bloqué. Autorise-le dans les réglages du téléphone, ou utilise le micro 🎤 du clavier."}else if(ev.error!=="aborted"){hint.textContent="Je n'ai rien entendu. Réessaie, ou touche la zone de texte puis le micro 🎤 du clavier."}};
- rec.onend=()=>{setListening(false);if(!failed&&!heard){hint.textContent="Je n'ai rien entendu. Réessaie, ou touche la zone de texte puis le micro 🎤 du clavier.";return}if(!failed&&inp.value.trim()&&!busy)setTimeout(()=>form.requestSubmit(),300)};
- try{rec.start()}catch(x){hint.textContent="La dictée n'a pas démarré. Utilise le micro du clavier."}});
+ rec.onerror=ev=>{failed=true;hint.textContent="La dictée n'a pas marché. Réessaie, ou écris ta liste."};
+ rec.onend=()=>{setListening(false);if(!failed&&heard&&inp.value.trim()&&!busy)setTimeout(()=>form.requestSubmit(),300)};
+ try{rec.start()}catch(x){hint.textContent="La dictée n'a pas démarré. Écris ta liste."}});
 
 /* onglets */
 for(const b of document.querySelectorAll("#tabs button"))b.addEventListener("click",()=>setTab(b.dataset.v));
