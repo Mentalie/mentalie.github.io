@@ -458,6 +458,7 @@ async function splitItem(id,d){
 /* dictée */
 const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
 let rec=null,base="";
+const IOSD=/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==="MacIntel"&&navigator.maxTouchPoints>1);
 if(SR){mic.hidden=false;hint.textContent="Appuie sur « Parler » et dis tout ce qui te passe par la tête. Dès que tu t'arrêtes, je range."}
 function setListening(v){listening=v;mic.classList.toggle("live",v);$("micTxt").textContent=v?"J'écoute… stop":"Parler"}
 mic.addEventListener("click",()=>{
