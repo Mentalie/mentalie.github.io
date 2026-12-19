@@ -196,6 +196,7 @@ h1{color:#fff!important;text-shadow:0 1px 1px rgb(0 0 0/.18)}
 .tplsheet li{padding:9px 0 9px 28px;position:relative;border-bottom:1px solid var(--line);font-size:16px}
 .tplsheet li::before{content:"○";position:absolute;left:4px;color:var(--rose,#d63f7f)}
 .tplsheet .acts{display:flex;gap:10px;justify-content:flex-end;padding:14px 22px calc(18px + env(safe-area-inset-bottom));border-top:1px solid var(--line)}
+.season.ask{border-radius:22px;flex-wrap:wrap;padding:10px 12px 10px 16px}.season.ask span{flex:1 1 100%}.season.ask button{border:0;border-radius:999px;padding:8px 16px;font:inherit;font-weight:700;cursor:pointer;background:#fde7f0;color:#b23a6c}.season.ask button.yes{background:var(--rose,#d63f7f);color:#fff}
 </style>
 </head>
 <body>
@@ -219,6 +220,7 @@ h1{color:#fff!important;text-shadow:0 1px 1px rgb(0 0 0/.18)}
 <div class="tools"><button class="photo" id="photoBtn" type="button">📸 Photo d'un papier</button><button class="photo" id="tplBtn" type="button" aria-expanded="false">📋 Listes prêtes</button></div>
 <div class="tpls" id="tpls" hidden></div>
 <div class="season" id="season" hidden></div>
+<div class="season ask" id="ask" hidden></div>
 <input type="file" id="photoIn" accept="image/*" hidden>
 <p class="hint" id="hint">Pas envie d'écrire ? Touche la zone blanche, puis le micro de ton clavier, et parle.</p>
 </form>
@@ -284,7 +286,7 @@ const parseYmd=s=>{const[y,m,d]=s.split("-").map(Number);return new Date(y,m-1,d
 const addDays=n=>{const d=new Date();d.setHours(12,0,0,0);d.setDate(d.getDate()+n);return d};
 const norm=s=>s.toLowerCase().replace(/œ/g,"oe").normalize("NFD").replace(/[̀-ͯ]/g,"");
 const hasW=(s,w)=>new RegExp("(^|[^a-z])"+w.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")+"(s|x)?([^a-z]|$)").test(s);
-const REMIND=[[0,"Pas de rappel"],[15,"15 min avant"],[30,"30 min avant"],[60,"1 h avant"],[120,"2 h avant"],[1440,"La veille"]];
+const REMIND=[[0,"Pas de rappel"],[1,"À l'heure"],[15,"15 min avant"],[30,"30 min avant"],[60,"1 h avant"],[120,"2 h avant"],[1440,"La veille"]];
 function remindLabel(m){const f=REMIND.find(r=>r[0]===m);return f?f[1].toLowerCase().replace("la veille","la veille"):m+" min avant"}
 function dueLabel(s){const t=ymd(new Date());if(s===t)return"aujourd'hui";if(s===ymd(addDays(1)))return"demain";const o=parseYmd(s);if(s<t)return"en retard, "+o.toLocaleDateString("fr-FR",{day:"numeric",month:"short"});return o.toLocaleDateString("fr-FR",{weekday:"short",day:"numeric",month:"short"})}
 
@@ -337,10 +339,10 @@ async function loadAll(){
  if(old.length){for(const id of old)items.delete(id);sb.from("items").delete().in("id",old).then(()=>{})}setSync(true,solo()?"Enregistré":"Synchronisé avec le foyer");render()}
 function scheduleReload(ms=300){clearTimeout(reloadT);reloadT=setTimeout(loadAll,ms)}
 async function addItems(list){
- const rows=list.map(it=>{const r={household_id:hh.id,text:it.text,cat:it.cat,ray:it.ray||null,due:it.due||null,urgent:!!it.urgent};if(it.parent_id)r.parent_id=it.parent_id;if(it.due_time&&r.due){r.due_time=it.due_time;r.remind_before=60}return r});
+ const rows=list.map(it=>{const r={household_id:hh.id,text:it.text,cat:it.cat,ray:it.ray||null,due:it.due||null,urgent:!!it.urgent};if(it.parent_id)r.parent_id=it.parent_id;if(it.due_time&&r.due){r.due_time=it.due_time;r.remind_before=it.remind_before||60}return r});
  const {data,error}=await sb.from("items").insert(rows).select();
  if(error){oops();return false}
- for(const r of data)items.set(r.id,r);render();return true}
+ for(const r of data)items.set(r.id,r);render();return data.length?data:true}
 async function upd(id,patch){const old=items.get(id);if(!old)return;items.set(id,{...old,...patch});render();
  const {error}=await sb.from("items").update(patch).eq("id",id);if(error)oops()}
 async function archive(ids){for(const id of ids){const o=items.get(id);if(o)items.set(id,{...o,archived:true})}render();
@@ -369,6 +371,67 @@ async function restoreRows(rows){if(!rows.length)return true;
 async function removeIds(ids){for(const id of ids)items.delete(id);render();const {error}=await sb.from("items").delete().in("id",ids);if(error){oops();return false}return true}
 
 
+/* intelligence des dates (avant le rangement, puis après) */
+const MONTHS=["janvier","fevrier","mars","avril","mai","juin","juillet","aout","septembre","octobre","novembre","decembre"];
+const frDate=d=>pad(d.getDate())+"/"+pad(d.getMonth()+1)+"/"+d.getFullYear();
+const dayDiff=(a,b)=>Math.round((new Date(b+"T12:00")-new Date(a+"T12:00"))/864e5);
+const shiftYmd=(y,n)=>{const d=new Date(y+"T12:00");d.setDate(d.getDate()+n);return ymd(d)};
+const hm=d=>pad(d.getHours())+":"+pad(d.getMinutes());
+function prepDates(raw){
+ const now=new Date(),wd=now.getDay(),flags={times:[],urgentTimes:[],ambiguous:null};let t=raw;
+ const dayRe="(lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche)";
+ // « avant vendredi » : au plus tard la veille
+ t=t.replace(new RegExp("\\bavant\\s+(?:le\\s+|ce\\s+)?"+dayRe+"(\\s+prochain)?\\b","gi"),(m,day)=>{const k=DAYS.indexOf(day.toLowerCase());let n=(k-wd+7)%7;if(n===0)n=7;const d=addDays(Math.max(0,n-1));return"au plus tard le "+frDate(d)});
+ // « avant le 15 (janvier) » : au plus tard le 14
+ t=t.replace(/\bavant\s+le\s+(\d{1,2})(?:er)?(?:\s+([a-zéèêûô]+))?/gi,(m,dd,mon)=>{const n=parseInt(dd,10);if(n<1||n>31)return m;
+  let mi=mon?MONTHS.indexOf(norm(mon)):-1;const keep=mon&&mi<0?" "+mon:"";
+  let d=new Date(now.getFullYear(),mi>=0?mi:now.getMonth(),n,12);
+  if(mi<0&&n<=now.getDate())d=new Date(now.getFullYear(),now.getMonth()+1,n,12);
+  if(mi>=0&&ymd(d)<=ymd(now))d=new Date(now.getFullYear()+1,mi,n,12);
+  d.setDate(d.getDate()-1);if(ymd(d)<ymd(now))d=new Date(now);return"au plus tard le "+frDate(d)+keep});
+ // « ce soir » : rappel à 18 h (ou dans 1 h si 18 h est passé), et urgent
+ if(/\bce\s+soir\b/i.test(t)){let d=new Date(now);d.setHours(18,0,0,0);if(d<=now){d=new Date(now.getTime()+3600e3)}
+  const T=hm(d),D=ymd(d);flags.times.push(D+" "+T);flags.urgentTimes.push(D+" "+T);
+  t=t.replace(/\bce\s+soir\b/gi,(D===ymd(now)?"aujourd'hui":"le "+frDate(d))+" à "+T.replace(":","h")+" (urgent)")}
+ // « demain matin » : rappel à 8 h
+ if(/\bdemain\s+matin\b/i.test(t)){const d=addDays(1);d.setHours(8,0,0,0);flags.times.push(ymd(d)+" 08:00");t=t.replace(/\bdemain\s+matin\b/gi,"demain à 8h")}
+ // jour de la semaine qui tombe aujourd'hui : on demandera après le rangement
+ const today=DAYS[wd];const amb=new RegExp("\\b(?:ce\\s+)?("+today+")\\b(?!\\s+prochain)","gi");
+ if(amb.test(t)){flags.ambiguous=today;t=t.replace(amb,"aujourd'hui")}
+ return {text:t,flags}}
+const EVENT_RE=/\b(anniv|anniversaire|f[eê]te|mariage|bapt[eê]me|naissance|cr[eé]maill[eè]re|pot de d[eé]part)\b/i;
+function eventName(txt){let e=txt.replace(/^\s*(acheter|trouver|prendre|choisir|commander)?\s*(le|un|les)?\s*cadeaux?\s*(pour\s+)?(d'|de\s+|du\s+|l')?\s*/i,"").trim();
+ e=e.replace(/^anniv(ersaire)?\b\s*(de\s+|d')?/i,(m,a,de)=>"Anniversaire "+(de?de:"de "));return e.charAt(0).toUpperCase()+e.slice(1)}
+function giftLabel(ev){const l=ev.charAt(0).toLowerCase()+ev.slice(1);return/^anniversaire/i.test(ev)?"Acheter le cadeau pour l'"+l:/^f[eê]te/i.test(ev)?"Acheter le cadeau pour la "+l:"Acheter le cadeau pour « "+ev+" »"}
+function postDates(list,flags){
+ const td=ymd(new Date());const out=[];
+ for(const it of list){
+  const key=it.due&&it.due_time?it.due+" "+it.due_time:"";
+  if(key&&flags.times.includes(key))it.remind_before=1;
+  if(key&&flags.urgentTimes.includes(key))it.urgent=true;
+  if(it.due&&EVENT_RE.test(it.text)){
+   const hasGift=/cadeau/i.test(it.text);const ev=hasGift?eventName(it.text):it.text;
+   const gd=dayDiff(td,it.due)<4?td:shiftYmd(it.due,-4);
+   const other=list.find(o=>o!==it&&/cadeau/i.test(o.text)&&!EVENT_RE.test(o.text));
+   out.push({...it,text:ev.slice(0,300),_event:true});
+   if(other){other.due=gd;other._giftFor=ev}else out.push({text:giftLabel(ev).slice(0,300),cat:it.cat,ray:null,due:gd,due_time:null,urgent:false,_giftFor:ev});
+   continue}
+  out.push(it)}
+ return out}
+function askAmbiguous(rows,day){
+ const td=ymd(new Date());const isGift=r=>/^acheter le cadeau/i.test(r.text);const evs=rows.filter(r=>r.due===td&&!isGift(r));
+ const box=$("ask");if(!evs.length){box.hidden=true;return}
+ const Day=day.charAt(0).toUpperCase()+day.slice(1);
+ const name=evs.length===1?"« "+evs[0].text+" »":"Ce que tu as dit pour "+day;
+ box.replaceChildren(el("span",null,name+", c'est aujourd'hui ou "+day+" prochain ?"));
+ const a=el("button",null,"Aujourd'hui");a.type="button";const b=el("button","yes",Day+" prochain");b.type="button";
+ a.onclick=()=>{box.hidden=true};
+ b.onclick=async()=>{box.hidden=true;for(const r of evs){const nd=shiftYmd(r.due,7);await upd(r.id,{due:nd,notified_at:null});
+   const gift=rows.find(g=>isGift(g)&&g.text.toLowerCase().includes(r.text.toLowerCase()));
+   if(gift&&items.has(gift.id))await upd(gift.id,{due:shiftYmd(nd,-4)})}
+  hint.textContent="C'est noté pour "+day+" prochain ✨"};
+ box.append(a,b);box.hidden=false}
+
 /* dépôt */
 form.addEventListener("submit",async e=>{
  e.preventDefault();
@@ -377,14 +440,16 @@ form.addEventListener("submit",async e=>{
  if(!hh){hint.textContent="Connexion en cours, réessaie dans un instant.";return}
  if(listening&&rec)try{rec.stop()}catch(x){}
  busy=true;drop.disabled=true;drop.textContent="Je range…";
- let list=null;
- if(aiOk){try{list=await aiSort(raw)}catch(err){list=null}}
- if(!list||!list.length)list=localSort(raw);
+ let list=null;const pd=prepDates(raw);
+ if(aiOk){try{list=await aiSort(pd.text)}catch(err){list=null}}
+ if(!list||!list.length)list=localSort(pd.text);
+ list=postDates(list,pd.flags);
  const ok=await addItems(list);
  if(ok){
   inp.value="";base="";
   hint.textContent=(list.length>1?list.length+" éléments rangés : ":"Rangé dans ")+summary(list)+".";installBanner();
-  if(cur==="done"||cur==="week"||cur==="share")setTab("all")}
+  if(cur==="done"||cur==="week"||cur==="share")setTab("all");
+  if(pd.flags.ambiguous&&Array.isArray(ok))askAmbiguous(ok,pd.flags.ambiguous);else $("ask").hidden=true}
  busy=false;drop.disabled=false;drop.textContent="Déposer, je range pour toi"});
 inp.addEventListener("keydown",e=>{if(e.key==="Enter"&&(e.metaKey||e.ctrlKey)){e.preventDefault();form.requestSubmit()}});
 
@@ -570,7 +635,7 @@ mic.addEventListener("click",()=>{
 /* onglets */
 for(const b of document.querySelectorAll("#tabs button"))b.addEventListener("click",()=>setTab(b.dataset.v));
 $("shareBtn").addEventListener("click",()=>{setTab("share");$("tabs").scrollIntoView({behavior:"smooth",block:"start"})});
-function setTab(v){if(v!==cur){hideToast();clearTplHint()}cur=v;for(const b of document.querySelectorAll("#tabs button"))b.setAttribute("aria-selected",String(b.dataset.v===v));render()}
+function setTab(v){if(v!==cur){hideToast();clearTplHint();$("ask").hidden=true}cur=v;for(const b of document.querySelectorAll("#tabs button"))b.setAttribute("aria-selected",String(b.dataset.v===v));render()}
 
 const byOrder=(a,b)=>(Number(b[1].urgent)-Number(a[1].urgent))||((a[1].due||"9999")<(b[1].due||"9999")?-1:(a[1].due||"9999")>(b[1].due||"9999")?1:0)||(Date.parse(b[1].created_at)-Date.parse(a[1].created_at));
 
@@ -695,9 +760,9 @@ function weekView(){
  if(!done.length)c1.append(el("p",null,"Rien de coché cette semaine, et ce n'est pas grave. Une chose à la fois."));
  for(const c of CATS){if(!per[c.k])continue;const r=el("div","bar");r.style.setProperty("--c",c.c);r.append(el("span",null,c.n),el("b",null,String(per[c.k])));const tr=el("div");const f=el("i");f.style.width=(per[c.k]/mx*100)+"%";tr.append(f);r.append(tr);c1.append(r)}
  const c2=el("div");c2.append(el("h3",null,"Ce qui attend"));
- const wk=ymd(addDays(7));const soon=open.filter(d=>d.due&&d.due<=wk).sort((a,b)=>a.due<b.due?-1:1);
- c2.append(el("p",null,open.length?open.length+(open.length>1?" éléments en attente":" élément en attente")+(soon.length?", dont "+soon.length+" avec une date dans les 7 jours :":"."):"Rien en attente. Profite."));
- for(const d of soon.slice(0,4)){const r=el("div","bar");r.style.setProperty("--c",(CAT[d.cat]||CAT.autre).c);r.append(el("span",null,d.text),el("b",null,dueLabel(d.due)));c2.append(r)}
+ const wk=ymd(addDays(6)),t0=ymd(new Date());const soon=open.filter(d=>d.due&&d.due>=t0&&d.due<=wk).sort((a,b)=>a.due<b.due?-1:a.due>b.due?1:(a.due_time||"99")<(b.due_time||"99")?-1:1);
+ c2.append(el("p",null,open.length?open.length+(open.length>1?" éléments en attente":" élément en attente")+(soon.length?", dont "+soon.length+" avec une date dans les 7 prochains jours :":"."):"Rien en attente. Profite."));
+ for(const d of soon){const r=el("div","bar");r.style.setProperty("--c",(CAT[d.cat]||CAT.autre).c);r.append(el("span",null,d.text),el("b",null,dueLabel(d.due)));c2.append(r)}
  cols.append(c1,c2);w.append(cols);
  w.append(journal());
  if(CFG.feedbackUrl&&/^https:\/\//.test(CFG.feedbackUrl)){const a=el("a","mini main","Donner mon avis sur Mentalie");a.href=CFG.feedbackUrl;a.target="_blank";a.rel="noopener";a.style.justifySelf="start";w.append(a)}
@@ -757,13 +822,13 @@ function render(){
  showSeason();
  const all=[...items.entries()];
  const open=all.filter(([,d])=>!d.done),done=all.filter(([,d])=>d.done&&!d.archived);
- const tm=ymd(addDays(1));
- const today=open.filter(([,d])=>d.urgent||(d.due&&d.due<=tm)).sort(byOrder);
+ const tdy0=ymd(new Date());
+ const today=open.filter(([,d])=>d.urgent||(d.due&&d.due<=tdy0)).sort(byOrder);
  $("nToday").textContent=today.length||"";$("nAll").textContent=open.length||"";$("nDone").textContent=done.length||"";
  legend();
  const wrap=el("div","groups");
  if(cur==="today"){
-  if(!today.length)wrap.append(emptyCard("Rien d'urgent pour aujourd'hui","Ici s'affiche seulement ce qui tombe d'ici demain ou ce qui est urgent. Le reste attend tranquillement dans « Tout ».",!open.length));
+  if(!today.length)wrap.append(emptyCard("Rien d'urgent pour aujourd'hui","Ici s'affiche seulement ce qui est prévu pour aujourd'hui, en retard, ou urgent. Le reste attend tranquillement dans « Tout ».",!open.length));
   else{const shown=showAllToday?today:today.slice(0,3);let extra=null;
    if(today.length>3){extra=el("button","mini",showAllToday?"Voir seulement l'essentiel":"Voir les "+(today.length-3)+" autres");extra.type="button";extra.style.margin="8px 0";extra.onclick=()=>{showAllToday=!showAllToday;render()}}
    const g=group("L'essentiel du jour ✨","#cf4f7a",shown.map(([id,d])=>row(id,d,true)),today.length,extra);g.classList.add("wide");wrap.append(g)}
