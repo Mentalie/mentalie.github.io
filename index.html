@@ -198,6 +198,27 @@ h1{color:#fff!important;text-shadow:0 1px 1px rgb(0 0 0/.18)}
 .tplsheet .acts{display:flex;gap:10px;justify-content:flex-end;padding:14px 22px calc(18px + env(safe-area-inset-bottom));border-top:1px solid var(--line)}
 .season.ask{border-radius:22px;flex-wrap:wrap;padding:10px 12px 10px 16px}.season.ask span{flex:1 1 100%}.season.ask button{border:0;border-radius:999px;padding:8px 16px;font:inherit;font-weight:700;cursor:pointer;background:#fde7f0;color:#b23a6c}.season.ask button.yes{background:var(--rose,#d63f7f);color:#fff}
 .note .ver{font-size:10.5px;opacity:.7;white-space:nowrap}
+.shsheet{position:relative}
+.shhead{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:18px 16px 8px 22px}
+.shhead h3{padding:0!important}
+.shclose{border:0;background:#f4eef1;color:var(--ink,#3b2232);width:42px;height:42px;border-radius:50%;font-size:20px;font-weight:700;cursor:pointer;flex:none}
+.shbody{overflow:auto;padding:0 22px calc(20px + env(safe-area-inset-bottom))}
+.shbody section{padding:14px 0;border-top:1px solid var(--line)}
+.shbody section:first-child{border-top:0}
+.shbody h4{margin:0 0 6px;font-family:"Quicksand",sans-serif;font-size:18px}
+.shbody p{margin:4px 0 10px;color:var(--soft);font-size:15px}
+.swatches{display:flex;flex-wrap:wrap;gap:10px}
+.swatches button{width:38px;height:38px;border-radius:50%;border:3px solid #fff;box-shadow:0 0 0 2px var(--line);cursor:pointer;background:var(--p)}
+.swatches button[aria-pressed="true"]{box-shadow:0 0 0 3px var(--p)}
+.mlist{list-style:none;margin:0;padding:0}
+.mlist li{display:flex;align-items:center;gap:10px;padding:8px 0;font-size:16px}
+.mlist i{width:16px;height:16px;border-radius:50%;background:var(--p);flex:none}
+.mlist b{font-size:12px;background:#f4eef1;border-radius:999px;padding:2px 8px;color:var(--soft)}
+.warn{background:#fff6e8;border-radius:16px;padding:10px 14px;color:#6b4a1f!important;font-size:14.5px!important}
+.shbody .row2{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.softconfirm{background:#fbf3f6;border-radius:16px;padding:12px 14px;margin-top:10px}
+.shmsg{min-height:1em;font-size:14px!important}
+.shbody .field input{background:#f6f6f7!important;color:var(--ink,#3b2232)!important}
 </style>
 </head>
 <body>
@@ -234,7 +255,7 @@ h1{color:#fff!important;text-shadow:0 1px 1px rgb(0 0 0/.18)}
 </nav>
 <div class="legend" id="legend"></div>
 <section id="box" aria-live="polite"></section>
-<p class="note" id="note">Sans compte, sans publicité. Tes notes sont privées, visibles seulement par ton foyer. <a href="confidentialite.html">Confidentialité</a> <span class="ver">· v1.4</span></p>
+<p class="note" id="note">Sans compte, sans publicité. Tes notes sont privées, visibles seulement par ton foyer. <a href="confidentialite.html">Confidentialité</a> <span class="ver">· v1.5</span></p>
 </div>
 
 <script src="config.js"></script>
@@ -252,7 +273,8 @@ const CATS=[
  {k:"pese",n:"Ce qui me pèse",c:"#a39bbf"},
  {k:"autre",n:"À faire",c:"#8c6b78"}];
 const CAT=Object.fromEntries(CATS.map(c=>[c.k,c]));
-const PCOL=["#db2777","#2563eb","#059669","#d97706"];
+const PCOL=["#db2777","#2563eb","#059669","#d97706","#7c3aed","#0891b2","#dc2626","#475569"];
+const PCOL_N=["Framboise","Bleu","Vert","Ambre","Violet","Turquoise","Rouge","Ardoise"];
 const AISLES=[
  {k:"fruits",n:"Fruits et légumes",w:["pomme","banane","tomate","salade","legume","fruit","carotte","courgette","oignon","ail","citron","orange","poire","avocat","patate","pomme de terre","fraise","raisin","kiwi","concombre","poireau"]},
  {k:"boulangerie",n:"Boulangerie",w:["pain","baguette","croissant","brioche","viennoiserie"]},
@@ -671,7 +693,7 @@ mic.addEventListener("click",()=>{
 
 /* onglets */
 for(const b of document.querySelectorAll("#tabs button"))b.addEventListener("click",()=>setTab(b.dataset.v));
-$("shareBtn").addEventListener("click",()=>{setTab("share");$("tabs").scrollIntoView({behavior:"smooth",block:"start"})});
+$("shareBtn").addEventListener("click",()=>openShare());
 function setTab(v){if(v!==cur){hideToast();clearTplHint();$("ask").hidden=true}cur=v;for(const b of document.querySelectorAll("#tabs button"))b.setAttribute("aria-selected",String(b.dataset.v===v));render()}
 
 const byOrder=(a,b)=>(Number(b[1].urgent)-Number(a[1].urgent))||((a[1].due||"9999")<(b[1].due||"9999")?-1:(a[1].due||"9999")>(b[1].due||"9999")?1:0)||(Date.parse(b[1].created_at)-Date.parse(a[1].created_at));
@@ -848,7 +870,7 @@ function shareView(){
  sv.onclick=async()=>{const v=nameIn.value.trim().slice(0,40)||null;const {error}=await sb.from("members").update({name:v}).eq("household_id",hh.id).eq("user_id",me);sv.textContent=error?"Erreur, réessaie":"Enregistré";if(!error)scheduleReload(100)};
  f1.append(nameIn,sv);s1.append(f1);p.append(s1);
  const s2=el("div");
- if(solo()){s2.append(el("h3",null,"Partager avec ton conjoint (facultatif)"),el("p",null,"Envoie-lui ce lien. Il verra la même liste que toi : tu restes en rose, il apparaît en bleu."))}
+ if(solo()){s2.append(el("h3",null,"Partager avec les personnes de ton foyer (facultatif)"),el("p",null,"Envoie ce lien aux personnes de ton foyer. Elles verront la même liste que toi."))}
  else{s2.append(el("h3",null,"Ton foyer"));const L=el("div","legend");for(const m of members){const s=el("span");s.style.setProperty("--p",pcol(m.user_id));s.append(el("i","dot"),document.createTextNode(pname(m.user_id)));L.append(s)}s2.append(L,el("p",null,"Pour inviter une autre personne, envoie-lui ce lien :"))}
  s2.append(el("div","code",hh?hh.code:"…"));
  const link=location.origin+location.pathname+"?foyer="+encodeURIComponent(hh?hh.code:"");
@@ -861,6 +883,68 @@ function shareView(){
  jb.onclick=async()=>{const c=codeIn.value.trim();if(!c)return;jb.disabled=true;const ok=await join(c);msg.textContent=ok?"C'est fait, vous partagez la même liste.":"Code introuvable ou foyer complet. Vérifie le code.";jb.disabled=false;if(ok)setTab("all")};
  f3.append(codeIn,jb);s3.append(f3,msg);p.append(s3);
  return p}
+
+/* panneau de partage du foyer */
+function openShare(){
+ if(document.querySelector(".shov"))return;
+ const ov=el("div","tplov shov");ov.setAttribute("role","dialog");ov.setAttribute("aria-modal","true");ov.setAttribute("aria-label","Partager ton foyer");
+ const sh=el("div","tplsheet shsheet");
+ const head=el("div","shhead");const x=el("button","shclose","✕");x.type="button";x.setAttribute("aria-label","Fermer");head.append(el("h3",null,"Ton foyer"),x);
+ const body=el("div","shbody");sh.append(head,body);ov.append(sh);document.body.append(ov);
+ const close=()=>{ov.remove();document.removeEventListener("keydown",esc)};const esc=e=>{if(e.key==="Escape")close()};
+ x.onclick=close;ov.addEventListener("click",e=>{if(e.target===ov)close()});document.addEventListener("keydown",esc);
+ const draw=()=>{body.replaceChildren();const meM=mem(me);
+  // prénom
+  const s1=el("section");s1.append(el("h4",null,"Ton prénom"),el("p",null,"Il s'affiche pour les personnes de ton foyer."));
+  const f1=el("div","field row2");const nameIn=el("input");nameIn.maxLength=40;nameIn.placeholder="Ton prénom";nameIn.value=(meM&&meM.name)||"";nameIn.style.cssText="flex:1;min-width:0";
+  const sv=el("button","mini main","Enregistrer");sv.type="button";
+  sv.onclick=async()=>{const v=nameIn.value.trim().slice(0,40)||null;const {error}=await sb.from("members").update({name:v}).eq("household_id",hh.id).eq("user_id",me);
+   if(error){sv.textContent="Erreur, réessaie";return}if(meM)meM.name=v;sv.textContent="Enregistré ✓";render();draw()};
+  f1.append(nameIn,sv);s1.append(f1);
+  // couleur
+  const s2=el("section");s2.append(el("h4",null,"Ta couleur"),el("p",null,"Choisis celle qui te ressemble. Tes tâches s'afficheront dans cette couleur."));
+  const sw=el("div","swatches");const cmsg=el("p","shmsg");const cur=meM?((meM.color%PCOL.length)+PCOL.length)%PCOL.length:0;
+  PCOL.forEach((c,i)=>{const b=el("button");b.type="button";b.style.setProperty("--p",c);b.setAttribute("aria-label",PCOL_N[i]);b.setAttribute("aria-pressed",String(i===cur));
+   b.onclick=async()=>{const {error}=await sb.rpc("set_my_color",{p_color:i});if(error){cmsg.textContent="Je n'ai pas pu changer ta couleur pour l'instant. Réessaie dans un instant.";return}if(meM)meM.color=i;render();draw()};sw.append(b)});
+  s2.append(sw,cmsg);
+  // membres
+  const s3=el("section");s3.append(el("h4",null,"Les personnes de ton foyer"));
+  const ul=el("ul","mlist");for(const m of members){const li=el("li");li.style.setProperty("--p",pcol(m.user_id));li.append(el("i"),document.createTextNode(m.user_id===me?((m.name?m.name+" ":"")):(m.name||"Sans prénom")));if(m.user_id===me)li.append(el("b",null,"Toi"));ul.append(li)}
+  s3.append(ul);if(solo())s3.append(el("p",null,"Pour l'instant, tu es seule dans ton foyer. Le partage est facultatif."));
+  // inviter
+  const s4=el("section");s4.append(el("h4",null,"Inviter les personnes de ton foyer"),el("p","warn","Toute personne qui a ce lien voit les mêmes notes que toi, en temps réel. Ne l'envoie qu'aux personnes de ton foyer."));
+  const link=location.origin+location.pathname+"?foyer="+encodeURIComponent(hh?hh.code:"");
+  const codeBox=el("div","code",hh?hh.code:"…");
+  const r4=el("div","row2");const imsg=el("p","shmsg");
+  const send=el("button","mini main","Envoyer le lien");send.type="button";
+  send.onclick=async()=>{try{if(navigator.share){await navigator.share({title:"Mentalie",text:"Rejoins notre foyer sur Mentalie :",url:link});return}await navigator.clipboard.writeText(link);imsg.textContent="Lien copié ✓"}catch(e){}};
+  const copy=el("button","mini","Copier le lien");copy.type="button";
+  copy.onclick=async()=>{try{await navigator.clipboard.writeText(link);imsg.textContent="Lien copié ✓"}catch(e){imsg.textContent=link}};
+  const regen=el("button","mini","🔄 Régénérer le lien d'invitation");regen.type="button";
+  regen.onclick=async()=>{regen.disabled=true;const {data,error}=await sb.rpc("regenerate_household_code");regen.disabled=false;
+   if(error||!data){imsg.textContent="Je n'ai pas pu créer un nouveau lien. Réessaie dans un instant.";return}
+   hh=Array.isArray(data)?data[0]:data;draw();body.querySelector(".s4msg").textContent="Nouveau lien prêt ✨ L'ancien ne fonctionne plus."};
+  imsg.classList.add("s4msg");r4.append(send,copy,regen);s4.append(codeBox,r4,imsg);
+  // rejoindre
+  const s5=el("section");s5.append(el("h4",null,"Tu as reçu un code ?"),el("p",null,"Entre-le pour rejoindre le foyer de quelqu'un. Ce que tu as déjà déposé te suivra."));
+  const f5=el("div","field row2");const codeIn=el("input");codeIn.placeholder="Ex. 4F2A9C";codeIn.maxLength=8;codeIn.autocapitalize="characters";codeIn.style.cssText="flex:1;min-width:0";
+  const jb=el("button","mini main","Rejoindre");jb.type="button";const jmsg=el("p","shmsg");
+  jb.onclick=async()=>{const c=codeIn.value.trim();if(!c)return;jb.disabled=true;const ok=await join(c);jb.disabled=false;jmsg.textContent=ok?"C'est fait, vous partagez la même liste.":"Code introuvable ou foyer complet. Vérifie le code.";if(ok)draw()};
+  f5.append(codeIn,jb);s5.append(f5,jmsg);
+  body.append(s1,s2,s3,s4,s5);
+  // quitter
+  if(!solo()){const s6=el("section");s6.append(el("h4",null,"Quitter ce foyer"));
+   const lb=el("button","mini","Quitter ce foyer");lb.type="button";const box=el("div");
+   lb.onclick=()=>{box.replaceChildren();const c=el("div","softconfirm");
+    c.append(el("p",null,"Tu vas quitter ce foyer. Les notes que tu as créées partent avec toi, dans ta propre liste. Celles des autres personnes restent dans le foyer, et tu ne les verras plus. Tu pourras revenir avec un nouveau lien d'invitation."));
+    const st=el("button","mini","Rester");st.type="button";st.onclick=()=>box.replaceChildren();
+    const go=el("button","mini main","Quitter le foyer");go.type="button";const qmsg=el("p","shmsg");
+    go.onclick=async()=>{go.disabled=true;const {data,error}=await sb.rpc("leave_household");if(error||!data){go.disabled=false;qmsg.textContent="Je n'ai pas pu te faire quitter le foyer. Réessaie dans un instant.";return}
+     hh=Array.isArray(data)?data[0]:data;await loadAll();refreshPush();close();hint.textContent="Tu as quitté le foyer. Tes notes sont dans ta propre liste ✨"};
+    const r=el("div","row2");r.append(st,go);c.append(r,qmsg);box.append(c)};
+   s6.append(lb,box);body.append(s6)}
+ };
+ draw();x.focus()}
 
 function render(){
  showSeason();
