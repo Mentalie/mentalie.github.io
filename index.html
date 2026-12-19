@@ -95,7 +95,7 @@ h1{font:700 clamp(46px,8vw,60px)/1 "Dancing Script",cursive;color:var(--coral);l
 .grp h2 small{font:600 14px "Nunito",sans-serif;color:var(--soft);white-space:nowrap}
 .aisle{font:700 13px "Nunito",sans-serif;color:var(--soft);margin:12px 0 0;padding-top:8px;border-top:1px dashed var(--line)}
 .grp h2+.aisle{border-top:0;margin-top:2px;padding-top:0}
-.item{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;gap:4px 10px;align-items:start;padding:10px 0;border-top:1px solid var(--line)}
+.item{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:4px 10px;align-items:start;padding:10px 0;border-top:1px solid var(--line)}
 .grp h2+.item,.aisle+.item{border-top:0}
 .chk{width:32px;height:32px;border-radius:50%;border:3px solid var(--p,var(--soft));background:transparent;display:grid;place-items:center;padding:0;margin-top:-3px}
 .unass .chk{border:2.5px dashed var(--soft)}
@@ -578,15 +578,33 @@ async function addTemplate(t){
   showToast("Liste ajoutée ✨",async()=>{if(await removeIds(added))clearTplHint()})}}
 
 /* découpe-moi ça */
+/* Découper : seulement si la tâche le mérite */
+const SIMPLE_VERBS=/^(sortir|acheter|racheter|appeler|rappeler|t[eé]l[eé]phoner|payer|envoyer|signer|prendre|poster|arroser|ranger|laver|vider|r[eé]server|imprimer|commander|rendre|r[eé]cup[eé]rer|d[eé]poser|ramener|changer|nourrir|promener|sortir|jeter|remplir|recharger|valider|confirmer|r[eé]pondre|noter|demander|donner|passer|aller|mettre|faire le plein|prendre rdv|prendre rendez-vous)\b/;
+function isSimpleTask(d){
+ if(d.cat==="courses")return true;
+ const t=norm(d.text).replace(/[^a-z0-9' -]/g," ").replace(/\b(ce soir|demain matin|demain|aujourd'?hui|avant|au plus tard|le|la|les|l'|du|de|des|d'|un|une|au|aux|a|pour|ce|cette|mon|ma|mes|ton|ta|tes)\b/g," ").replace(/\s+/g," ").trim();
+ const n=t.split(" ").filter(Boolean).length;
+ if(/[,;]| et /.test(d.text))return false;
+ if(n<=2)return true;
+ return SIMPLE_VERBS.test(norm(d.text))&&n<=4}
+const FEM=/(tion|sion|t[eé]|[eé]e|ure|ette|elle|esse|ance|ence|ie|ade|ine|i[eè]re|ise|aison|ille|ude|ole|onne|[eè]te|liste|maison|ecole|école|famille|voiture|semaine|date|salle|carte|demande|facture|commande|valise|trousse|chambre|cuisine|tenue|robe|fete|fête|journee|journée|soiree|soirée)$/i;
+function tutoie(t){return t
+ .replace(/\bchez vous\b/gi,"chez toi").replace(/\bpour vous\b/gi,"pour toi").replace(/\bavec vous\b/gi,"avec toi")
+ .replace(/\bVos\b/g,"Tes").replace(/\bvos\b/g,"tes")
+ .replace(/\b([Vv])otre\s+([\wÀ-ÿ'-]+)/g,(m,v,w)=>{const vow=/^[aeiouyhàâéèêëîïôûù]/i.test(w);const f=!vow&&FEM.test(w);return(v==="V"?(f?"Ta":"Ton"):(f?"ta":"ton"))+" "+w})
+ .replace(/\bVous\b/g,"Tu").replace(/\bvous\b/g,"tu")
+ .replace(/^(\s*)([A-ZÀ-Ý][a-zà-ÿ]+)ez\b/,(m,s0,v)=>s0+v+"e")}
 async function splitItem(id,d){
- if(splitting.has(id)||!sb)return;splitting.add(id);render();
+ if(splitting.has(id)||!sb)return;
+ if(isSimpleTask(d)){optOpen.delete(id);render();hint.textContent="Celle-ci est déjà simple, tu n'as rien à découper ✨";return}
+ splitting.add(id);render();
  try{
   const dd=new Date();
   const {data,error}=await sb.functions.invoke("ranger",{body:{mode:"split",text:d.text,cat:d.cat,due:d.due,today:ymd(dd),weekday:DAYS[dd.getDay()]}});
   if(error||!data||!Array.isArray(data.items)||!data.items.length)throw error||new Error("vide");
-  const list=mapAI(data.items).map(o=>({...o,cat:d.cat,ray:null,parent_id:id}));
-  if(list.length<2)throw new Error("rien");
-  if(await addItems(list)){hint.textContent="🪄 « "+d.text+" » découpé en "+list.length+" petites étapes, juste en dessous.";if(cur!=="all")setTab("all")}
+  const list=mapAI(data.items).map(o=>({...o,text:tutoie(o.text).slice(0,300),cat:d.cat,ray:null,parent_id:id,due:d.due||null,due_time:null,remind_before:null,urgent:false}));
+  if(list.length<2){hint.textContent="Celle-ci est déjà simple, tu n'as rien à découper ✨";splitting.delete(id);render();return}
+  if(await addItems(list)){optOpen.delete(id);hint.textContent="🪄 « "+d.text+" » découpé en "+list.length+" petites étapes, juste en dessous.";if(cur!=="all")setTab("all")}
  }catch(err){hint.textContent="Je n'ai pas réussi à découper cette tâche. Réessaie dans un instant."}
  splitting.delete(id);render()}
 
@@ -673,23 +691,24 @@ function row(id,d,showCat,isSub){
  if(d.due&&d.due_time&&!d.done&&d.remind_before>0)meta.append(el("span","tag bell","🔔 "+remindLabel(d.remind_before)));
  if(who)meta.append(el("span","tag who",pname(who)));
  if(meta.childNodes.length)mid.append(meta);
- const x=el("button","x","×");x.type="button";x.setAttribute("aria-label","Supprimer");x.onclick=()=>del([id]);
- it.append(ck,mid,x);
- const isC=d.cat==="courses"&&!d.parent_id;
- if(isC){const dots=el("button","x dots","⋯");dots.type="button";dots.setAttribute("aria-label","Options");dots.setAttribute("aria-expanded",String(optOpen.has(id)));dots.onclick=()=>{optOpen.has(id)?optOpen.delete(id):optOpen.add(id);render()};it.insertBefore(dots,x)}
- if(!d.done&&(!isC||optOpen.has(id))){
+ const dots=el("button","x dots","⋯");dots.type="button";dots.setAttribute("aria-label","Options de la tâche");dots.setAttribute("aria-expanded",String(optOpen.has(id)));dots.onclick=()=>{optOpen.has(id)?optOpen.delete(id):optOpen.add(id);if(!optOpen.has(id))whenOpen.delete(id);render()};
+ it.append(ck,mid,dots);
+ if(optOpen.has(id)){
   const more=el("div","more");
+  const delb=el("button","mini","🗑️ Supprimer");delb.type="button";delb.onclick=()=>{optOpen.delete(id);whenOpen.delete(id);del([id])};
+  if(d.done){more.append(delb);it.append(more);return it}
   if(!alone)for(const m of members){const p=m.user_id;const on=d.taker===p;const b=el("button","mini");b.type="button";b.style.setProperty("--p",pcol(p));b.setAttribute("aria-pressed",String(on));
    b.append(el("span","dot"),document.createTextNode(pname(p)));b.onclick=()=>upd(id,{taker:on?null:p});more.append(b)}
   const sel=el("select","mini");sel.setAttribute("aria-label","Changer de catégorie");
   for(const k of CATS){const o=el("option",null,k.n);o.value=k.k;o.selected=k.k===d.cat;sel.append(o)}
   sel.onchange=()=>upd(id,{cat:sel.value,ray:sel.value==="courses"?guessRay(d.text):null});if(!d.parent_id)more.append(sel);
-  if(d.cat!=="courses"&&!d.parent_id&&!kidsOf(id).length){const sp=el("button","mini",splitting.has(id)?"🪄 Je découpe…":"🪄 Découper");sp.type="button";sp.disabled=splitting.has(id);sp.setAttribute("aria-label","Découper en petites étapes");sp.onclick=()=>splitItem(id,d);more.append(sp)}
+  if(!d.parent_id&&!kidsOf(id).length){const sp=el("button","mini",splitting.has(id)?"🪄 Je découpe…":"🪄 Découper");sp.type="button";sp.disabled=splitting.has(id);sp.setAttribute("aria-label","Découper en petites étapes");sp.onclick=()=>splitItem(id,d);more.append(sp)}
   const tdy=ymd(new Date()),isT=d.due===tdy||!!d.urgent;
   const tb=el("button","mini tog",isT?"📌 Aujourd'hui ✓":"📌 Pour aujourd'hui");tb.type="button";tb.setAttribute("aria-pressed",String(isT));
   tb.onclick=()=>upd(id,isT?{due:d.due===tdy?null:d.due,due_time:d.due===tdy?null:d.due_time,remind_before:d.due===tdy?null:d.remind_before,notified_at:null,urgent:false}:{due:tdy});more.append(tb);
   const wb=el("button","mini",d.due_time?"⏰ "+d.due_time:"⏰ Date et heure");wb.type="button";wb.setAttribute("aria-expanded",String(whenOpen.has(id)));
   wb.onclick=()=>{whenOpen.has(id)?whenOpen.delete(id):whenOpen.add(id);render()};more.append(wb);
+  more.append(delb);
   it.append(more);
   if(whenOpen.has(id))it.append(whenPanel(id,d))}
  return it}
@@ -846,7 +865,7 @@ function render(){
  const all=[...items.entries()];
  const open=all.filter(([,d])=>!d.done),done=all.filter(([,d])=>d.done&&!d.archived);
  const tdy0=ymd(new Date());
- const today=open.filter(([,d])=>d.due?d.due<=tdy0:!!d.urgent).sort(byOrder);
+ const today0=open.filter(([,d])=>d.due?d.due<=tdy0:!!d.urgent);const todayIds=new Set(today0.map(([i])=>i));const today=today0.filter(([,d])=>!(d.parent_id&&todayIds.has(d.parent_id))).sort(byOrder);
  $("nToday").textContent=today.length||"";$("nAll").textContent=open.length||"";$("nDone").textContent=done.length||"";
  legend();
  const wrap=el("div","groups");
