@@ -48,11 +48,6 @@ h1{font:700 clamp(46px,8vw,60px)/1 "Dancing Script",cursive;color:var(--coral);l
 .mic[hidden]{display:none}
 .mic.live{background:var(--coral);color:#fff;animation:pulse 1.2s ease-in-out infinite}
 @keyframes pulse{50%{transform:scale(1.06)}}
-.vu{display:flex;align-items:center;gap:12px;margin:10px 2px 0;padding:10px 14px;border-radius:16px;background:var(--rose);color:var(--ink)}
-.vu[hidden]{display:none}
-.vu-bars{display:flex;align-items:center;gap:4px;height:30px;flex:1}
-.vu-bars i{display:block;flex:1;max-width:8px;height:6px;border-radius:4px;background:var(--coral);transition:height .09s linear}
-.vu-time{font-weight:700;font-variant-numeric:tabular-nums;font-size:16px;min-width:38px;text-align:right}
 .photo{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:50px;margin-top:10px;border:1.5px dashed var(--coral);border-radius:999px;background:rgb(255 255 255/.75);color:var(--coral);font-weight:700;font-size:16px;padding:0 14px}
 .photo:disabled{opacity:.6;cursor:progress}
 .tools{display:flex;gap:8px}.tools .photo{flex:1;font-size:15px;padding:0 10px}
@@ -186,12 +181,15 @@ h1{color:#fff!important;text-shadow:0 1px 1px rgb(0 0 0/.18)}
 .mini.allday{display:block;margin:10px 0 4px;width:100%}
 .mini.tog[aria-pressed="true"]{background:#fbe4eb;border-color:#e8a3b9;color:#9c2f57}
 #install.inapp{border:3px solid #cf4f7a!important;background:#fff4f8!important}.inapp-row{display:flex;flex-wrap:wrap;gap:10px;margin-top:12px}.inapp-row .mini{text-decoration:none;font-size:15px;padding:10px 14px}
+.promise{margin:12px 0 0;max-width:46ch;font-size:17px;line-height:1.45;font-weight:600;color:#fff;opacity:.95;text-shadow:0 1px 2px rgb(0 0 0/.25)}
+.note{font-size:12.5px!important;text-align:center;margin-left:auto;margin-right:auto;opacity:.9}
+.banner .later{grid-column:1/-1;justify-self:start;margin-top:6px}
 </style>
 </head>
 <body>
 <div class="wrap">
 <header class="top">
-<div><h1>Mentalie</h1><p class="slogan">L'alliée de ta charge mentale ✨</p></div>
+<div><h1>Mentalie</h1><p class="slogan">L'alliée de ta charge mentale ✨</p><p class="promise">Dépose tout ce qui te trotte dans la tête, en vrac. Je le range par catégorie et par date, et je te le rappelle au bon moment.</p></div>
 <div class="topr"><div class="sync" id="sync"><i></i><span id="syncTxt">Connexion…</span></div><button class="mini" id="shareBtn" type="button">Partager</button><button class="mini" id="pushBtn" type="button" hidden>🔔 Rappels</button></div>
 </header>
 
@@ -205,7 +203,6 @@ h1{color:#fff!important;text-shadow:0 1px 1px rgb(0 0 0/.18)}
 <button class="mic" id="mic" type="button" hidden><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg><span id="micTxt">Parler</span></button>
 <button class="drop" id="drop" type="submit">Déposer, je range pour toi</button>
 </div>
-<div class="vu" id="vu" hidden aria-hidden="true"><div class="vu-bars" id="vuBars"></div><span class="vu-time" id="vuTime">0:00</span></div>
 <div class="tools"><button class="photo" id="photoBtn" type="button">📸 Photo d'un papier</button><button class="photo" id="tplBtn" type="button" aria-expanded="false">📋 Listes prêtes</button></div>
 <div class="tpls" id="tpls" hidden></div>
 <div class="season" id="season" hidden></div>
@@ -221,7 +218,7 @@ h1{color:#fff!important;text-shadow:0 1px 1px rgb(0 0 0/.18)}
 </nav>
 <div class="legend" id="legend"></div>
 <section id="box" aria-live="polite"></section>
-<p class="note" id="note">💗 Version de test. Tes notes sont privées : seules les personnes de ton foyer les voient. Elles sont liées à ce téléphone : si tu effaces les données de ton navigateur, ta liste repart à zéro. Évite d'y noter des codes ou des numéros de carte. Mentalie ne garde pas tes photos : elles servent seulement à lire le papier. <a href="confidentialite.html">Confidentialité</a></p>
+<p class="note" id="note">Sans compte, sans publicité. Tes notes sont privées, visibles seulement par ton foyer. <a href="confidentialite.html">Confidentialité</a></p>
 </div>
 
 <script src="config.js"></script>
@@ -352,7 +349,7 @@ form.addEventListener("submit",async e=>{
  const ok=await addItems(list);
  if(ok){
   inp.value="";base="";
-  hint.textContent=(list.length>1?list.length+" éléments rangés : ":"Rangé dans ")+summary(list)+".";
+  hint.textContent=(list.length>1?list.length+" éléments rangés : ":"Rangé dans ")+summary(list)+".";installBanner();
   if(cur==="done"||cur==="week"||cur==="share")setTab("all")}
  busy=false;drop.disabled=false;drop.textContent="Déposer, je range pour toi"});
 inp.addEventListener("keydown",e=>{if(e.key==="Enter"&&(e.metaKey||e.ctrlKey)){e.preventDefault();form.requestSubmit()}});
@@ -379,7 +376,7 @@ photoIn.addEventListener("change",async()=>{
   if(error||!data||!Array.isArray(data.items))throw error||new Error("vide");
   const list=mapAI(data.items);
   if(!list.length)hint.textContent="Je n'ai rien trouvé à faire sur ce papier. Essaie avec une photo plus nette, bien à plat et éclairée.";
-  else if(await addItems(list)){hint.textContent="📸 J'ai trouvé "+(list.length>1?list.length+" choses à retenir : ":"une chose à retenir : ")+summary(list)+".";if(cur==="done"||cur==="week"||cur==="share")setTab("all")}
+  else if(await addItems(list)){installBanner();hint.textContent="📸 J'ai trouvé "+(list.length>1?list.length+" choses à retenir : ":"une chose à retenir : ")+summary(list)+".";if(cur==="done"||cur==="week"||cur==="share")setTab("all")}
  }catch(err){hint.textContent="Je n'ai pas réussi à lire ce papier. Vérifie ta connexion, ou réessaie avec une photo plus nette."}
  busy=false;drop.disabled=false;photoBtn.disabled=false;photoBtn.textContent="📸 Photo d'un papier"});
 
@@ -471,11 +468,7 @@ function setListening(v){listening=v;mic.classList.toggle("live",v);$("micTxt").
 const canRec=!!(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia&&window.MediaRecorder);
 if(canRec){mic.hidden=false;hint.textContent="Appuie sur « Parler » et dis tout ce qui te passe par la tête. Dès que tu t'arrêtes, je range."}
 let mrec=null,mstream=null,actx=null,vadTimer=null,maxTimer=null,chunks=[];
-const VU_N=16,vuLv=new Array(VU_N).fill(0);let vuT0=0;
-(function(){const w=$("vuBars");for(let i=0;i<VU_N;i++)w.append(document.createElement("i"))})();
-function vuShow(on){$("vu").hidden=!on;if(on){vuT0=Date.now();vuLv.fill(0);vuDraw(0)}}
-function vuDraw(rms){vuLv.shift();vuLv.push(Math.min(1,rms*9));const bars=$("vuBars").children;for(let i=0;i<VU_N;i++)bars[i].style.height=(6+vuLv[i]*24)+"px";const t=Math.floor((Date.now()-vuT0)/1000);$("vuTime").textContent=Math.floor(t/60)+":"+String(t%60).padStart(2,"0")}
-function stopTracks(){vuShow(false);try{mstream&&mstream.getTracks().forEach(t=>t.stop())}catch(x){}mstream=null;try{actx&&actx.close()}catch(x){}actx=null;clearInterval(vadTimer);clearTimeout(maxTimer)}
+function stopTracks(){try{mstream&&mstream.getTracks().forEach(t=>t.stop())}catch(x){}mstream=null;try{actx&&actx.close()}catch(x){}actx=null;clearInterval(vadTimer);clearTimeout(maxTimer)}
 function blobToB64(b){return new Promise((ok,ko)=>{const r=new FileReader();r.onload=()=>ok(String(r.result).split(",")[1]||"");r.onerror=ko;r.readAsDataURL(b)})}
 async function sendAudio(blob,mime){
  $("micTxt").textContent="J'écris…";mic.disabled=true;
@@ -501,11 +494,11 @@ async function startRec(){
  chunks=[];
  mrec.ondataavailable=e=>{if(e.data&&e.data.size)chunks.push(e.data)};
  mrec.onstop=()=>{const type=mrec.mimeType||mime||"audio/mp4";const blob=new Blob(chunks,{type});stopTracks();setListening(false);mrec=null;sendAudio(blob,type)};
- mrec.start();setListening(true);vuShow(true);hint.textContent="Je t'écoute… Dès que tu t'arrêtes, je range.";
+ mrec.start();setListening(true);hint.textContent="Je t'écoute… Dès que tu t'arrêtes, je range.";
  // arrêt automatique après un silence d'environ 1,8 s (une fois qu'on a commencé à parler), et au bout de 60 s maximum
  try{const AC=window.AudioContext||window.webkitAudioContext;actx=new AC();const src=actx.createMediaStreamSource(mstream);const an=actx.createAnalyser();an.fftSize=1024;src.connect(an);
   const buf=new Uint8Array(an.fftSize);let spoke=false,quiet=0,t0=Date.now();
-  vadTimer=setInterval(()=>{an.getByteTimeDomainData(buf);let sum=0;for(let i=0;i<buf.length;i++){const v=(buf[i]-128)/128;sum+=v*v}const rms=Math.sqrt(sum/buf.length);vuDraw(rms);
+  vadTimer=setInterval(()=>{an.getByteTimeDomainData(buf);let sum=0;for(let i=0;i<buf.length;i++){const v=(buf[i]-128)/128;sum+=v*v}const rms=Math.sqrt(sum/buf.length);
    if(rms>0.04){spoke=true;quiet=0}else if(spoke){quiet+=100}
    if((spoke&&quiet>=1800)||(!spoke&&Date.now()-t0>8000)){if(mrec&&mrec.state==="recording")mrec.stop()}},100)}catch(x){}
  maxTimer=setTimeout(()=>{if(mrec&&mrec.state==="recording")mrec.stop()},60000);
@@ -765,15 +758,16 @@ function inAppBanner(){
 
 
 function installBanner(){
- if(inAppBanner())return;
+ if(!$("install").hidden)return;
  const standalone=window.matchMedia("(display-mode: standalone)").matches||navigator.standalone===true;
  let seen=false;try{seen=localStorage.getItem("mentalie-install")==="ok"}catch(e){}
  if(standalone||seen)return;
- const ios=/iphone|ipad|ipod/i.test(navigator.userAgent);
- const b=$("install");b.hidden=false;
- const t=el("div");t.append(el("strong",null,"Installe Mentalie sur ton téléphone"),el("span",null,ios?"Dans Safari, touche le bouton Partager (le carré avec une flèche), puis « Sur l'écran d'accueil ». Fais-le avant de commencer ta liste : sur iPhone, l'app installée démarre avec une liste vide.":"Touche le menu ⋮ du navigateur, puis « Installer l'application » ou « Ajouter à l'écran d'accueil »."));
- const x=el("button","x","×");x.type="button";x.setAttribute("aria-label","Fermer");x.onclick=()=>{b.hidden=true;try{localStorage.setItem("mentalie-install","ok")}catch(e){}};
- b.append(t,x)}
+ try{localStorage.setItem("mentalie-install","ok")}catch(e){}
+ const ios=/iphone|ipad|ipod/i.test(navigator.userAgent)||(navigator.platform==="MacIntel"&&navigator.maxTouchPoints>1);
+ const b=$("install");b.hidden=false;b.replaceChildren();
+ const t=el("div");t.append(el("strong",null,"Ta tête est plus légère ✨"),el("span",null,"Installe Mentalie sur ton écran d'accueil pour la retrouver en un geste."),el("span",null,ios?" (Bouton Partager, puis « Sur l'écran d'accueil ».)":" (Menu ⋮ du navigateur, puis « Installer l'application ».)"));
+ const later=el("button","mini later","Plus tard");later.type="button";later.onclick=()=>{b.hidden=true};
+ b.append(t,later)}
 
 /* rappels (notifications) */
 const pushBtn=$("pushBtn");
@@ -814,7 +808,7 @@ async function join(code){
  hh=Array.isArray(data)?data[0]:data;await loadAll();return true}
 
 async function boot(){
- render();installBanner();
+ render();inAppBanner();
  if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js").catch(()=>{});
  if(!CFG.supabaseUrl||/COLLE_ICI/.test(CFG.supabaseUrl+CFG.supabaseAnonKey)){fatal("Réglages manquants : remplis le fichier config.js (adresse et clé Supabase).");return}
  if(!window.supabase){fatal("Impossible de charger Mentalie. Vérifie ta connexion internet puis recharge la page.");return}
