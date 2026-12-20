@@ -256,7 +256,7 @@ h1{color:#fff!important;text-shadow:0 1px 1px rgb(0 0 0/.18)}
 </nav>
 <div class="legend" id="legend"></div>
 <section id="box" aria-live="polite"></section>
-<p class="note" id="note">Sans compte, sans publicité. Tes notes sont privées, visibles seulement par ton foyer. <a href="aide.html">Aide</a> · <a href="contact.html">Contact</a> · <a href="confidentialite.html">Confidentialité</a> · <a href="mentions-legales.html">Mentions légales</a> <span class="ver">· v1.8</span></p>
+<p class="note" id="note">Sans compte, sans publicité. Tes notes sont privées, visibles seulement par ton foyer. <a href="aide.html">Aide</a> · <a href="contact.html">Contact</a> · <a href="confidentialite.html">Confidentialité</a> · <a href="mentions-legales.html">Mentions légales</a> <span class="ver">· v1.9</span></p>
 </div>
 
 <script src="config.js"></script>
@@ -356,7 +356,8 @@ async function loadAll(){
  const [a,b]=await Promise.all([
   sb.from("items").select("*").eq("household_id",hh.id).order("created_at",{ascending:true}),
   sb.from("members").select("*").eq("household_id",hh.id).order("joined_at",{ascending:true})]);
- if(a.error||b.error){setSync(false,"Synchro interrompue");return}
+ if(a.error||b.error){if(healP||Date.now()-healedAt<4000)return;setSync(false,"Synchro interrompue");return}
+ saveCode();
  items=new Map(a.data.map(r=>[r.id,r]));members=b.data;
  sb.from("templates").select("*").eq("household_id",hh.id).order("created_at",{ascending:true}).then(r=>{if(!r.error&&r.data){myTpls=r.data;if(!tplEditing)renderTpls()}});
  const old=a.data.filter(r=>r.archived&&r.done_at&&Date.parse(r.done_at)<Date.now()-35*864e5).map(r=>r.id);
@@ -1089,6 +1090,40 @@ pushBtn.addEventListener("click",async()=>{
   infoSheet({title:"🔔 Rappels",text:PUSH_WHAT,extra:DEV==="desktop"?"Ton navigateur va te demander l'autorisation d'afficher des notifications.":"Ton appareil va te demander l'autorisation d'afficher des notifications.",ok:"Activer les rappels",no:"Pas maintenant",onOk:activatePush});
  }catch(e){hint.textContent="Je n'ai pas réussi à vérifier les rappels. Réessaie dans un instant."}});
 
+/* connexion : se répare toute seule si le badge de connexion n'est plus valide */
+const FOYER_KEY="mentalie-foyer";let curTok=null,healP=null,healedAt=0,healFailAt=0;
+function saveCode(){try{if(hh&&hh.code)localStorage.setItem(FOYER_KEY,hh.code)}catch(e){}}
+function savedCode(){try{return localStorage.getItem(FOYER_KEY)}catch(e){return null}}
+function bearerOf(init){const h=init&&init.headers;if(!h)return null;const v=typeof h.get==="function"?h.get("Authorization"):(h.Authorization||h.authorization);return v?String(v).replace(/^Bearer\s+/i,""):null}
+async function authFetch(input,init){
+ const res=await fetch(input,init);
+ if(res.status!==401||!sb)return res;
+ const url=String(input&&input.url||input);
+ if(/\/auth\/v1\//.test(url))return res;
+ const tok=bearerOf(init);
+ if(healP){if(tok&&tok===curTok)return res;await healP.catch(()=>{})}
+ else if(!tok||tok===curTok){if(Date.now()-healFailAt<30000)return res;healP=healAuth().finally(()=>{healP=null});const ok=await healP.catch(()=>false);if(!ok)return res}
+ if(!curTok||curTok===tok)return res;
+ const h=new Headers(init&&init.headers||{});h.set("Authorization","Bearer "+curTok);
+ return fetch(input,{...(init||{}),headers:h})}
+async function healAuth(){
+ try{const r=await sb.auth.refreshSession();if(!r.error&&r.data&&r.data.session){curTok=r.data.session.access_token;healedAt=Date.now();return true}}catch(e){}
+ const prev=members.find(m=>m.user_id===me)||null;const code=(hh&&hh.code)||savedCode();
+ try{await sb.auth.signOut({scope:"local"})}catch(e){}
+ let r;try{r=await sb.auth.signInAnonymously()}catch(e){r={error:e}}
+ if(r.error||!r.data||!r.data.session){healFailAt=Date.now();setSync(false,"Hors ligne");hint.textContent="Je n'arrive pas à me reconnecter pour l'instant. Vérifie ta connexion internet, puis recharge la page.";return false}
+ curTok=r.data.session.access_token;me=r.data.session.user.id;
+ const mh=await sb.rpc("my_household");if(mh.error||!mh.data){healFailAt=Date.now();return false}
+ hh=Array.isArray(mh.data)?mh.data[0]:mh.data;
+ let back=false;
+ if(code&&code.toUpperCase()!==hh.code){const j=await sb.rpc("join_household",{p_code:code});if(!j.error&&j.data){hh=Array.isArray(j.data)?j.data[0]:j.data;back=true}}
+ if(back&&prev){if(prev.name)await sb.from("members").update({name:prev.name}).eq("household_id",hh.id).eq("user_id",me);if(prev.color!=null)await sb.rpc("set_my_color",{p_color:prev.color})}
+ saveCode();healedAt=Date.now();
+ if(back)showToast("🔄 Connexion rétablie ✨");
+ else{items=new Map();members=[];render();infoSheet({title:"🔄 Connexion renouvelée",text:"Ta connexion avait expiré, je l'ai renouvelée.",extra:"Pour retrouver ta liste, entre ton code de foyer dans « Partager », rubrique « Tu as reçu un code ? ». Tu le trouves sur le téléphone d'une personne de ton foyer, dans « Partager ».",ok:"Entrer mon code",no:"Plus tard",onOk:()=>openShare()})}
+ setTimeout(()=>{loadAll();refreshPush()},0);
+ return true}
+
 async function join(code){
  const {data,error}=await sb.rpc("join_household",{p_code:code});
  if(error||!data)return false;
@@ -1099,10 +1134,11 @@ async function boot(){
  if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js",{updateViaCache:"none"}).then(r=>r.update()).catch(()=>{});
  if(!CFG.supabaseUrl||/COLLE_ICI/.test(CFG.supabaseUrl+CFG.supabaseAnonKey)){fatal("Réglages manquants : remplis le fichier config.js (adresse et clé Supabase).");return}
  if(!window.supabase){fatal("Impossible de charger Mentalie. Vérifie ta connexion internet puis recharge la page.");return}
- sb=window.supabase.createClient(CFG.supabaseUrl,CFG.supabaseAnonKey,{auth:{persistSession:true,autoRefreshToken:true}});
+ sb=window.supabase.createClient(CFG.supabaseUrl,CFG.supabaseAnonKey,{auth:{persistSession:true,autoRefreshToken:true},global:{fetch:authFetch}});
+ sb.auth.onAuthStateChange((ev,s)=>{curTok=s?s.access_token:null});
  let {data:{session}}=await sb.auth.getSession();
  if(!session){const r=await sb.auth.signInAnonymously();if(r.error){fatal("Connexion impossible. Vérifie que les connexions anonymes sont activées dans Supabase (Authentication > Sign In / Providers).");return}session=r.data.session}
- me=session.user.id;
+ curTok=session.access_token;me=session.user.id;
  const {data,error}=await sb.rpc("my_household");
  if(error||!data){fatal("La base n'est pas prête. As-tu bien lancé le script SQL dans Supabase ?");return}
  hh=Array.isArray(data)?data[0]:data;
