@@ -218,6 +218,7 @@ h1{color:#fff!important;text-shadow:0 1px 1px rgb(0 0 0/.18)}
 .shbody .row2{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .softconfirm{background:#fbf3f6;border-radius:16px;padding:12px 14px;margin-top:10px}
 .shmsg{min-height:1em;font-size:14px!important}
+.infoov .tplsheet{padding-top:6px}.infoov .infotxt{color:var(--ink,#3b2232)!important;font-size:17px!important;padding-top:16px!important;line-height:1.45}
 .shbody .field input{background:#f6f6f7!important;color:var(--ink,#3b2232)!important}
 </style>
 </head>
@@ -255,7 +256,7 @@ h1{color:#fff!important;text-shadow:0 1px 1px rgb(0 0 0/.18)}
 </nav>
 <div class="legend" id="legend"></div>
 <section id="box" aria-live="polite"></section>
-<p class="note" id="note">Sans compte, sans publicité. Tes notes sont privées, visibles seulement par ton foyer. <a href="confidentialite.html">Confidentialité</a> <span class="ver">· v1.5</span></p>
+<p class="note" id="note">Sans compte, sans publicité. Tes notes sont privées, visibles seulement par ton foyer. <a href="confidentialite.html">Confidentialité</a> <span class="ver">· v1.6</span></p>
 </div>
 
 <script src="config.js"></script>
@@ -394,6 +395,22 @@ async function restoreRows(rows){if(!rows.length)return true;
 async function removeIds(ids){for(const id of ids)items.delete(id);render();const {error}=await sb.from("items").delete().in("id",ids);if(error){oops();return false}return true}
 
 
+/* appareil réel, petites fenêtres d'explication et actions en ligne */
+const DEV=(()=>{const ua=navigator.userAgent||"";const ios=/iphone|ipad|ipod/i.test(ua)||(navigator.platform==="MacIntel"&&navigator.maxTouchPoints>1);const android=/android/i.test(ua);return ios?"ios":android?"android":"desktop"})();
+const DEVNAME=DEV==="ios"?"ton iPhone ou ton iPad":DEV==="android"?"ton téléphone":"ton ordinateur";
+function infoSheet({title,text,extra,ok,no,onOk}){
+ if(document.querySelector(".infoov"))return;
+ const ov=el("div","tplov infoov");ov.setAttribute("role","dialog");ov.setAttribute("aria-modal","true");
+ const sh=el("div","tplsheet");if(title)sh.append(el("h3",null,title));sh.append(el("p","sub infotxt",text));if(extra)sh.append(el("p","sub",extra));
+ const acts=el("div","acts");const close=()=>{ov.remove();document.removeEventListener("keydown",esc)};const esc=e=>{if(e.key==="Escape")close()};
+ if(no){const n=el("button","mini",no);n.type="button";n.onclick=close;acts.append(n)}
+ const y=el("button","mini main",ok);y.type="button";y.onclick=()=>{close();onOk&&onOk()};acts.append(y);
+ ov.onclick=e=>{if(e.target===ov)close()};document.addEventListener("keydown",esc);sh.append(acts);ov.append(sh);document.body.append(ov);y.focus()}
+function inlineActions(msg,btns){const box=$("ask");box.replaceChildren(el("span",null,msg));
+ btns.forEach(([lab,fn,main])=>{const b=el("button",main?"yes":null,lab);b.type="button";b.onclick=()=>{box.hidden=true;fn()};box.append(b)});box.hidden=false}
+function micHelp(){return DEV==="ios"?"Pour l'autoriser : Réglages → Apps → Safari → Micro, puis réessaie.":DEV==="android"?"Pour l'autoriser : touche le cadenas à côté de l'adresse, puis Autorisations → Micro, et réessaie.":"Pour l'autoriser : clique sur le cadenas à côté de l'adresse, autorise le micro, puis réessaie."}
+function notifHelp(){return DEV==="ios"?"Si tu changes d'avis : Réglages → Notifications → Mentalie.":DEV==="android"?"Si tu changes d'avis : touche le cadenas à côté de l'adresse (ou les réglages de l'appli), puis Notifications → Autoriser.":"Si tu changes d'avis : clique sur le cadenas à côté de l'adresse, puis Notifications → Autoriser."}
+
 /* intelligence des dates : on prépare le texte pour l'IA, puis on corrige par le code ce qu'elle a renvoyé */
 const MONTHS=["janvier","fevrier","mars","avril","mai","juin","juillet","aout","septembre","octobre","novembre","decembre"];
 const frDate=d=>pad(d.getDate())+"/"+pad(d.getMonth()+1)+"/"+d.getFullYear();
@@ -476,7 +493,8 @@ function askAmbiguous(list,rows,day){
 form.addEventListener("submit",async e=>{
  e.preventDefault();
  const raw=inp.value.trim();
- if(!raw||busy)return;
+ if(busy)return;
+ if(!raw){$("ask").hidden=true;hint.textContent="Écris ou dis-moi ce qui te trotte dans la tête, même en vrac ✨";inp.focus();return}
  if(!hh){hint.textContent="Connexion en cours, réessaie dans un instant.";return}
  if(listening&&rec)try{rec.stop()}catch(x){}
  busy=true;drop.disabled=true;drop.textContent="Je range…";
@@ -495,7 +513,9 @@ inp.addEventListener("keydown",e=>{if(e.key==="Enter"&&(e.metaKey||e.ctrlKey)){e
 
 /* photo d'un papier */
 const photoBtn=$("photoBtn"),photoIn=$("photoIn");
-photoBtn.addEventListener("click",()=>{if(!busy)photoIn.click()});
+photoBtn.addEventListener("click",()=>{if(busy)return;
+ infoSheet({text:"Je lis ton papier pour en faire des notes rangées. La photo n'est pas conservée.",ok:"Choisir une photo",no:"Pas maintenant",onOk:()=>photoIn.click()})});
+function photoFailed(msg){hint.textContent=msg;inlineActions("Tu veux réessayer, ou écrire le texte toi-même ?",[["Écrire à la main",()=>{inp.focus();hint.textContent="Recopie ce qui compte, même en vrac : je range de la même façon ✨"}],["Réessayer",()=>photoIn.click(),true]])}
 async function toJpeg(file){
  const url=URL.createObjectURL(file);
  try{const img=new Image();img.src=url;await img.decode();
@@ -508,15 +528,15 @@ photoIn.addEventListener("change",async()=>{
  const f=photoIn.files&&photoIn.files[0];photoIn.value="";
  if(!f||busy)return;
  if(!hh){hint.textContent="Connexion en cours, réessaie dans un instant.";return}
- busy=true;drop.disabled=true;photoBtn.disabled=true;photoBtn.textContent="📸 Je lis ton papier…";hint.textContent="Je lis ton papier, ça prend quelques secondes…";
+ busy=true;drop.disabled=true;photoBtn.disabled=true;photoBtn.textContent="📸 Je lis ton papier…";hint.textContent="Je lis ton papier…";$("ask").hidden=true;
  try{
   const b64=await toJpeg(f);const d=new Date();
   const {data,error}=await sb.functions.invoke("ranger",{body:{mode:"photo",image:b64,media_type:"image/jpeg",today:ymd(d),weekday:DAYS[d.getDay()]}});
   if(error||!data||!Array.isArray(data.items))throw error||new Error("vide");
   const list=mapAI(data.items);
-  if(!list.length)hint.textContent="Je n'ai rien trouvé à faire sur ce papier. Essaie avec une photo plus nette, bien à plat et éclairée.";
+  if(!list.length)photoFailed("Je n'ai rien trouvé à retenir sur ce papier. Une photo plus nette, bien à plat et éclairée, m'aidera.");
   else if(await addItems(list)){installBanner();hint.textContent="📸 J'ai trouvé "+(list.length>1?list.length+" choses à retenir : ":"une chose à retenir : ")+summary(list)+".";if(cur==="done"||cur==="week"||cur==="share")setTab("all")}
- }catch(err){hint.textContent="Je n'ai pas réussi à lire ce papier. Vérifie ta connexion, ou réessaie avec une photo plus nette."}
+ }catch(err){photoFailed("Je n'ai pas réussi à lire ce papier cette fois. Ce n'est pas grave : vérifie ta connexion, ou essaie avec une photo plus nette.")}
  busy=false;drop.disabled=false;photoBtn.disabled=false;photoBtn.textContent="📸 Photo d'un papier"});
 
 /* listes prêtes */
@@ -640,7 +660,8 @@ if(SR){mic.hidden=false;hint.textContent="Appuie sur « Parler » et dis tout ce
 function setListening(v){listening=v;mic.classList.toggle("live",v);$("micTxt").textContent=v?"J'écoute… (touche pour finir)":"Parler"}
 /* dictée : on enregistre la voix et le serveur la transcrit (marche aussi sur iPhone et dans l'appli installée) */
 const canRec=!!(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia&&window.MediaRecorder);
-if(canRec){mic.hidden=false;hint.textContent="Appuie sur « Parler » et dis tout ce qui te passe par la tête. Dès que tu t'arrêtes, je range."}
+mic.hidden=false;
+if(canRec){hint.textContent="Appuie sur « Parler » et dis tout ce qui te passe par la tête. Dès que tu t'arrêtes, je range."}
 hintDefault=hint.textContent;
 let mrec=null,mstream=null,actx=null,vadTimer=null,maxTimer=null,chunks=[];
 function stopTracks(){try{mstream&&mstream.getTracks().forEach(t=>t.stop())}catch(x){}mstream=null;try{actx&&actx.close()}catch(x){}actx=null;clearInterval(vadTimer);clearTimeout(maxTimer)}
@@ -648,12 +669,12 @@ function blobToB64(b){return new Promise((ok,ko)=>{const r=new FileReader();r.on
 async function sendAudio(blob,mime){
  $("micTxt").textContent="J'écris…";mic.disabled=true;
  try{
-  if(blob.size<1500){hint.textContent="Je n'ai rien entendu. Réessaie en parlant un peu plus près du téléphone.";return}
+  if(blob.size<1500){hint.textContent="Je n'ai rien entendu. Réessaie en parlant un peu plus près du micro.";return}
   const audio=await blobToB64(blob);
   const {data,error}=await sb.functions.invoke("transcrire",{body:{audio,mime}});
   if(error||!data||data.error)throw new Error((data&&data.error)||"transcription");
   const t=String(data.text||"").trim();
-  if(!t){hint.textContent="Je n'ai rien entendu. Réessaie en parlant un peu plus près du téléphone.";return}
+  if(!t){hint.textContent="Je n'ai rien entendu. Réessaie en parlant un peu plus près du micro.";return}
   const base=inp.value.trim()?inp.value.trim()+", ":"";
   inp.value=base+t;
   if(!busy)setTimeout(()=>form.requestSubmit(),300);
@@ -662,14 +683,14 @@ async function sendAudio(blob,mime){
 }
 async function startRec(){
  try{mstream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true}})}
- catch(x){hint.textContent="Le micro est bloqué. Autorise-le dans les réglages du téléphone (Safari → Micro), puis réessaie.";return}
+ catch(x){hint.textContent=(x&&x.name==="NotFoundError")?"La dictée n'est pas disponible ici. Tu peux écrire en vrac, je range de la même façon ✨":"Le micro n'est pas autorisé pour Mentalie. "+micHelp()+" Tu peux aussi écrire en vrac ✨";return}
  const types=["audio/mp4","audio/webm;codecs=opus","audio/webm","audio/ogg"];
  const mime=types.find(t=>MediaRecorder.isTypeSupported&&MediaRecorder.isTypeSupported(t))||"";
  try{mrec=mime?new MediaRecorder(mstream,{mimeType:mime}):new MediaRecorder(mstream)}catch(x){mrec=new MediaRecorder(mstream)}
  chunks=[];
  mrec.ondataavailable=e=>{if(e.data&&e.data.size)chunks.push(e.data)};
  mrec.onstop=()=>{const type=mrec.mimeType||mime||"audio/mp4";const blob=new Blob(chunks,{type});stopTracks();setListening(false);mrec=null;sendAudio(blob,type)};
- mrec.start();setListening(true);hint.textContent="Je t'écoute… Dès que tu t'arrêtes, je range.";
+ mrec.start();setListening(true);hint.textContent="🎙️ Je t'écoute… Fais une pause et je m'arrête toute seule, ou touche « J'écoute… » pour terminer.";
  // arrêt automatique après un silence d'environ 1,8 s (une fois qu'on a commencé à parler), et au bout de 60 s maximum
  try{const AC=window.AudioContext||window.webkitAudioContext;actx=new AC();const src=actx.createMediaStreamSource(mstream);const an=actx.createAnalyser();an.fftSize=1024;src.connect(an);
   const buf=new Uint8Array(an.fftSize);let spoke=false,quiet=0,t0=Date.now();
@@ -680,12 +701,12 @@ async function startRec(){
 }
 mic.addEventListener("click",()=>{
  if(canRec){if(mrec&&mrec.state==="recording"){mrec.stop();return}if(mic.disabled)return;startRec();return}
- if(!SR)return;
+ if(!SR){hint.textContent="La dictée n'est pas disponible ici. Tu peux écrire en vrac, je range de la même façon ✨";inp.focus();return}
  if(listening&&rec){try{rec.stop()}catch(x){}return}
  base=inp.value.trim()?inp.value.trim()+", ":"";
  let finals="",failed=false,heard=false;
  rec=new SR();rec.lang="fr-FR";rec.interimResults=true;rec.continuous=false;
- rec.onstart=()=>setListening(true);
+ rec.onstart=()=>{setListening(true);hint.textContent="🎙️ Je t'écoute… Fais une pause et je m'arrête toute seule, ou touche « J'écoute… » pour terminer."};
  rec.onresult=ev=>{heard=true;let interim="";for(let i=ev.resultIndex;i<ev.results.length;i++){const r=ev.results[i];if(r.isFinal)finals+=r[0].transcript+" ";else interim+=r[0].transcript}inp.value=base+finals+interim};
  rec.onerror=ev=>{failed=true;hint.textContent="La dictée n'a pas marché. Réessaie, ou écris ta liste."};
  rec.onend=()=>{setListening(false);if(!failed&&heard&&inp.value.trim()&&!busy)setTimeout(()=>form.requestSubmit(),300)};
@@ -1025,26 +1046,31 @@ async function saveSub(sub){const j=sub.toJSON();
 let pushIsOn=false;
 async function pushLabel(){const s=await currentSub().catch(()=>null);pushIsOn=!!(s&&"Notification" in window&&Notification.permission==="granted");pushBtn.textContent=s&&Notification.permission==="granted"?"🔔 Rappels activés":"🔔 Rappels"}
 async function refreshPush(){pushBtn.hidden=false;try{const s=await currentSub();if(s&&Notification.permission==="granted")await saveSub(s)}catch(e){}pushLabel()}
-pushBtn.addEventListener("click",async()=>{
- if(isIOS()&&!isStandalone()){hint.textContent="🔔 Pour recevoir les rappels sur iPhone, installe d'abord Mentalie sur ton écran d'accueil, puis ouvre-la depuis son icône.";return}
- if(!pushOk()){hint.textContent="🔔 Ce téléphone ou ce navigateur ne permet pas les rappels. Sur iPhone, il faut iOS 16.4 ou plus récent et l'app installée sur l'écran d'accueil.";return}
+async function activatePush(){
  try{
-  const old=await currentSub();
-  if(old&&Notification.permission==="granted"){
-   if(!confirm("Désactiver les rappels de Mentalie sur ce téléphone ?"))return;
-   await sb.from("push_subs").delete().eq("endpoint",old.endpoint);await old.unsubscribe();
-   hint.textContent="🔕 Rappels désactivés. Tu peux les réactiver quand tu veux.";pushLabel();return}
   const perm=await Notification.requestPermission();
-  if(perm!=="granted"){hint.textContent="🔕 Les notifications sont refusées. Pour les autoriser : Réglages du téléphone → Notifications → Mentalie.";return}
+  if(perm!=="granted"){hint.textContent="D'accord, pas de rappels pour l'instant 🔕 "+notifHelp();pushLabel();return}
   hint.textContent="🔔 J'active les rappels…";
   const res=await fetch(CFG.supabaseUrl+"/functions/v1/rappels",{headers:{apikey:CFG.supabaseAnonKey}});
   const {publicKey}=await res.json();if(!publicKey)throw new Error("clé");
   const reg=await navigator.serviceWorker.ready;
   const sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:b64u(publicKey)});
   if(!(await saveSub(sub)))throw new Error("save");
-  hint.textContent="🔔 C'est activé ! Chaque matin, je te rappelle ce qui tombe dans la journée, et le soir ce qui t'attend demain. Rien à faire ? Pas de notification.";
- }catch(e){hint.textContent="Je n'ai pas réussi à activer les rappels. Réessaie dans un instant."}
- pushLabel()});
+  hint.textContent="🔔 C'est activé sur "+DEVNAME+" ! Je te préviendrai au bon moment pour ce que tu m'as confié.";
+ }catch(e){hint.textContent="Je n'ai pas réussi à activer les rappels cette fois. Réessaie dans un instant."}
+ pushLabel()}
+const PUSH_WHAT="Je te préviens au bon moment pour ce que tu m'as confié. Rien d'autre, jamais de publicité.";
+pushBtn.addEventListener("click",async()=>{
+ if(DEV==="ios"&&!isStandalone()){infoSheet({title:"🔔 Rappels",text:PUSH_WHAT,extra:"Sur iPhone et iPad, les rappels marchent quand Mentalie est installée sur ton écran d'accueil : bouton Partager, puis « Sur l'écran d'accueil ». Ouvre-la ensuite depuis son icône.",ok:"J'ai compris"});return}
+ if(!pushOk()){infoSheet({title:"🔔 Rappels",text:PUSH_WHAT,extra:"Ce navigateur ne permet pas encore les rappels. Ils marchent avec un navigateur récent comme Chrome, Edge, Firefox ou Safari.",ok:"J'ai compris"});return}
+ try{
+  const old=await currentSub();
+  if(old&&Notification.permission==="granted"){
+   infoSheet({title:"🔔 Rappels",text:"Tu veux désactiver les rappels de Mentalie sur "+DEVNAME+" ?",extra:"Tu pourras les réactiver quand tu veux.",ok:"Désactiver",no:"Les garder",onOk:async()=>{
+    try{await sb.from("push_subs").delete().eq("endpoint",old.endpoint);await old.unsubscribe();hint.textContent="🔕 Rappels désactivés. Tu peux les réactiver quand tu veux."}catch(e){hint.textContent="Je n'ai pas réussi à désactiver les rappels. Réessaie dans un instant."}pushLabel()}});return}
+  if(Notification.permission==="denied"){infoSheet({title:"🔔 Rappels",text:PUSH_WHAT,extra:"Les notifications sont bloquées pour Mentalie sur "+DEVNAME+". "+notifHelp(),ok:"J'ai compris"});return}
+  infoSheet({title:"🔔 Rappels",text:PUSH_WHAT,extra:DEV==="desktop"?"Ton navigateur va te demander l'autorisation d'afficher des notifications.":"Ton appareil va te demander l'autorisation d'afficher des notifications.",ok:"Activer les rappels",no:"Pas maintenant",onOk:activatePush});
+ }catch(e){hint.textContent="Je n'ai pas réussi à vérifier les rappels. Réessaie dans un instant."}});
 
 async function join(code){
  const {data,error}=await sb.rpc("join_household",{p_code:code});
